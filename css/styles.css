@@ -515,6 +515,7 @@ input, select, textarea {
 .chip input:focus-visible + span { outline: 2px solid var(--primary); outline-offset: 2px; }
 
 /* 對話框：手機全螢幕，操作按鈕固定在底部 */
+dialog:focus { outline: none; } /* openDialog 在手機上把焦點放在對話框本身 */
 dialog {
   width: 100%; max-width: 100%; height: 100%; max-height: 100%;
   margin: 0; padding: 0; border: 0; border-radius: 0; overflow: hidden; /* 只讓 .dialog-body 捲動 */

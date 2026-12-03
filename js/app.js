@@ -16,6 +16,16 @@ import * as weather from './weather.js';
 const $ = (sel) => document.querySelector(sel);
 const pad = (n) => String(n).padStart(2, '0');
 const isRtl = () => document.documentElement.dir === 'rtl';
+// 打開對話框。焦點放哪：有滑鼠的電腦放在第一個欄位（可以直接打字）；手機放在對話框本身，
+// 不要一打開就跳鍵盤，也不會框住標題列的 ✕（它是第一個能按的東西）。要指定某一欄就在打開後自己 focus。
+function openDialog(dialog) {
+  dialog.showModal();
+  const first = [...dialog.querySelectorAll('input, textarea, select')].find((el) =>
+    !el.disabled && !['hidden', 'checkbox', 'radio', 'color'].includes(el.type) && el.getClientRects().length);
+  if (first && matchMedia('(hover: hover) and (pointer: fine)').matches) first.focus();
+  else { dialog.tabIndex = -1; dialog.focus({ preventScroll: true }); }
+}
+
 // 一組 role=radio 按鈕：依 data-* 的值同步 aria-checked
 const syncRadios = (selector, key, value) => document.querySelectorAll(selector).forEach((b) => b.setAttribute('aria-checked', String(b.dataset[key] === value)));
 
@@ -354,7 +364,7 @@ function openForm(record, preset = {}, { focus = '' } = {}) {
   $('#form-weather').hidden = !w;
   $('#btn-delete').hidden = !record;
   $('#form-error').hidden = true;
-  $('#record-dialog').showModal();
+  openDialog($('#record-dialog'));
   if (focus) form.elements[focus]?.focus();
 }
 
@@ -484,7 +494,7 @@ async function openImport() {
   $('#ai-claude').href = links.claude;
   $('#import-text').value = '';
   previewImport();
-  $('#import-dialog').showModal();
+  openDialog($('#import-dialog'));
 }
 
 function copyPrompt() {
@@ -975,7 +985,7 @@ async function openAiDialog() {
   $(`#ai-counts input[value="${aiState.count}"]`).checked = true;
   $('#ai-notes').checked = aiState.notes;
   updateAiPrompt();
-  $('#ai-dialog').showModal();
+  openDialog($('#ai-dialog'));
 }
 
 function updateAiPrompt() {
