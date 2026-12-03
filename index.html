@@ -271,12 +271,18 @@
   <!-- 新增 / 編輯表單：手機為全螢幕，桌機為置中對話框 -->
   <dialog id="record-dialog">
     <form id="record-form" method="dialog">
-      <div class="dialog-body">
+      <div class="dialog-head">
+        <button type="button" class="icon-btn dialog-close" data-close-dialog data-i18n-attr="aria-label:import.close">✕</button>
         <h2 id="form-title"></h2>
+        <button type="submit" class="btn small dialog-head-save" data-i18n="form.save"></button>
+      </div>
+      <div class="dialog-body">
+        <h3 class="form-section" data-i18n="form.secTime"></h3>
         <div class="row">
-          <label class="field"><span data-i18n="form.start"></span><input type="datetime-local" name="start" required></label>
+          <label class="field"><span data-i18n="form.start"></span><input type="datetime-local" name="start" required autofocus></label>
           <label class="field"><span data-i18n="form.end"></span><input type="datetime-local" name="end"></label>
         </div>
+        <h3 class="form-section" data-i18n="form.secPain"></h3>
         <fieldset class="field">
           <legend data-i18n="form.intensity"></legend>
           <div id="intensity-options" class="intensity-pick"></div>
@@ -288,6 +294,7 @@
         </fieldset>
         <fieldset class="field"><legend data-i18n="form.locations"></legend><div id="head-map"></div></fieldset>
         <fieldset class="field"><legend data-i18n="form.painQuality"></legend><div id="pain-quality-options" class="chips"></div></fieldset>
+        <h3 class="form-section" data-i18n="form.secSymptoms"></h3>
         <fieldset class="field">
           <legend data-i18n="form.aura"></legend>
           <p class="muted small hint" data-i18n="form.auraHint"></p>
@@ -295,8 +302,10 @@
           <p id="aura-warning" class="warning small" role="alert" hidden data-i18n="form.auraWarning"></p>
         </fieldset>
         <fieldset class="field"><legend data-i18n="form.symptoms"></legend><div id="symptoms-options" class="chips"></div></fieldset>
-        <fieldset class="field"><legend data-i18n="form.meds"></legend><div id="med-editor" class="med-editor"></div></fieldset>
+        <h3 class="form-section" id="sec-meds" data-i18n="form.meds"></h3>
+        <div class="field" role="group" aria-labelledby="sec-meds"><div id="med-editor" class="med-editor"></div></div>
         <fieldset class="field"><legend data-i18n="form.medEffect"></legend><div id="effect-options" class="chips"></div></fieldset>
+        <h3 class="form-section" data-i18n="form.secOther"></h3>
         <fieldset class="field"><legend data-i18n="form.triggers"></legend><div id="triggers-options" class="chips"></div></fieldset>
         <label class="field"><span data-i18n="form.notes"></span><textarea name="notes" rows="3"></textarea></label>
         <p id="form-weather" class="muted small weather-line" hidden></p>
@@ -305,8 +314,8 @@
       <div class="dialog-actions">
         <button type="button" id="btn-delete" class="btn danger ghost" data-i18n="form.delete"></button>
         <span class="spacer"></span>
-        <button type="button" id="btn-cancel" class="btn ghost" data-i18n="form.cancel"></button>
-        <button type="submit" class="btn" data-i18n="form.save"></button>
+        <button type="button" id="btn-cancel" class="btn ghost" data-close-dialog data-i18n="form.cancel"></button>
+        <button type="submit" class="btn dialog-footer-save" data-i18n="form.save"></button>
       </div>
     </form>
   </dialog>
@@ -314,18 +323,21 @@
   <!-- 匯入：AI 整理 → 貼上 → 預覽 → 匯入 -->
   <dialog id="import-dialog">
     <form id="import-form" method="dialog">
-      <div class="dialog-body">
+      <div class="dialog-head">
+        <button type="button" class="icon-btn dialog-close" data-close-dialog data-i18n-attr="aria-label:import.close">✕</button>
         <h2 data-i18n="import.title"></h2>
+      </div>
+      <div class="dialog-body">
         <p class="muted small" data-i18n="import.privacy"></p>
 
-        <p class="step" data-i18n="import.step1"></p>
+        <h3 class="form-section" data-i18n="import.step1"></h3>
         <div class="ai-buttons">
           <a id="ai-chatgpt" class="btn ghost" target="_blank" rel="noopener noreferrer" data-i18n="import.openChatgpt"></a>
           <a id="ai-claude" class="btn ghost" target="_blank" rel="noopener noreferrer" data-i18n="import.openClaude"></a>
           <button type="button" id="btn-copy-prompt" class="btn ghost" data-i18n="import.copyPrompt"></button>
         </div>
 
-        <p class="step" data-i18n="import.step2"></p>
+        <h3 class="form-section" data-i18n="import.step2"></h3>
         <textarea id="import-text" rows="6" data-i18n-attr="placeholder:import.placeholder"></textarea>
         <label class="file-pick">
           <span data-i18n="import.file"></span>
@@ -334,7 +346,7 @@
         <div id="import-preview" class="import-preview"></div>
       </div>
       <div class="dialog-actions">
-        <button type="button" id="btn-import-close" class="btn ghost" data-i18n="import.close"></button>
+        <button type="button" id="btn-import-close" class="btn ghost" data-close-dialog data-i18n="import.close"></button>
         <span class="spacer"></span>
         <button type="submit" id="btn-import-confirm" class="btn" disabled></button>
       </div>
@@ -347,8 +359,11 @@
   <!-- AI 分析：選問題與筆數，複製後開啟 AI -->
   <dialog id="ai-dialog">
     <form id="ai-form" method="dialog">
-      <div class="dialog-body">
+      <div class="dialog-head">
+        <button type="button" class="icon-btn dialog-close" data-close-dialog data-i18n-attr="aria-label:import.close">✕</button>
         <h2 data-i18n="ai.title"></h2>
+      </div>
+      <div class="dialog-body">
         <p id="ai-privacy" class="warning small"></p>
         <fieldset class="field"><legend data-i18n="ai.question"></legend><div id="ai-presets" class="chips"></div></fieldset>
         <fieldset class="field"><legend data-i18n="ai.count"></legend><div id="ai-counts" class="chips"></div></fieldset>
@@ -397,7 +412,7 @@
       </div>
       <div class="dialog-actions">
         <span class="spacer"></span>
-        <button type="button" id="btn-clear-cancel" class="btn ghost" data-i18n="form.cancel"></button>
+        <button type="button" id="btn-clear-cancel" class="btn ghost" data-close-dialog data-i18n="form.cancel"></button>
         <button type="submit" id="btn-clear-confirm" class="btn danger-solid" disabled data-i18n="clear.confirm"></button>
       </div>
     </form>

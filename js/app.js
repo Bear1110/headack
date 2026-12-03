@@ -1174,7 +1174,8 @@ function bindEvents() {
     if (input) delete input.dataset.wasChecked;
   });
 
-  $('#btn-cancel').addEventListener('click', () => $('#record-dialog').close());
+  // 對話框標題列的 ✕
+  document.addEventListener('click', (e) => e.target.closest('[data-close-dialog]')?.closest('dialog')?.close());
   $('#btn-delete').addEventListener('click', deleteEditing);
 
   statsView = createStatsView($('#view-stats'), { t, getLang, getRecords: store.getRecords, onAiAnalysis: openAiDialog });
@@ -1233,7 +1234,6 @@ function bindEvents() {
   $('#btn-share').addEventListener('click', shareSite);
   $('#clear-input').addEventListener('input', onClearInput);
   $('#clear-form').addEventListener('submit', confirmClear);
-  $('#btn-clear-cancel').addEventListener('click', () => $('#clear-dialog').close());
 
   $('#btn-import').addEventListener('click', openImport);
   $('#btn-copy-prompt').addEventListener('click', copyPrompt);
@@ -1248,7 +1248,6 @@ function bindEvents() {
   });
   $('#btn-export').addEventListener('click', exportRecords);
   $('#import-form').addEventListener('submit', confirmImport);
-  $('#btn-import-close').addEventListener('click', () => $('#import-dialog').close());
 
   const langSelect = $('#lang-select');
   langSelect.innerHTML = Object.entries(LANGS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('');
