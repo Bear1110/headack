@@ -135,7 +135,7 @@ h2 { font-size: 1rem; margin: 0 0 .5rem; }
 
 /* ---------- 分頁：手機、平板是浮在內容上的毛玻璃膠囊 ----------
    往下滑縮成左下角一顆小圓（只剩現在這頁的圖示），往上滑、點它、換頁、回到最上面再展開（js/tabbar.js，來源：reze-helper）。
-   桌機（≥ 900px）移到標題列，見最下面 */
+   桌機（≥ 900px）移到標題列，見最下面；動畫在最下面「動態」那段 */
 
 .nav button {
   appearance: none; border: 0; background: none; font: inherit; font-size: .72rem;
@@ -160,22 +160,14 @@ h2 { font-size: 1rem; margin: 0 0 .5rem; }
     border: 1px solid var(--border);
     border-color: color-mix(in srgb, var(--border) 80%, transparent);
     box-shadow: 0 8px 32px rgb(0 0 0 / .16);
-    transition: width .32s cubic-bezier(.3, .7, .2, 1), height .32s cubic-bezier(.3, .7, .2, 1);
   }
-  .nav button {
-    flex: 1 1 0; min-width: 0; min-height: 0; height: 100%; padding: 0; border-radius: 999px; overflow: hidden;
-    transition: flex-grow .32s cubic-bezier(.3, .7, .2, 1), opacity .2s, visibility .32s, font-size .2s, background-color .2s, color .2s;
-  }
+  .nav button { flex: 1 1 0; min-width: 0; min-height: 0; height: 100%; padding: 0; border-radius: 999px; overflow: hidden; }
   .nav button.active { background: color-mix(in srgb, var(--primary) 14%, transparent); }
 
   .tabbar-collapsed .nav { --pill-w: var(--tabbar-dot); height: var(--tabbar-dot); padding: 0; gap: 0; cursor: pointer; }
   .tabbar-collapsed .nav button:not(.active) { flex-grow: 0; opacity: 0; visibility: hidden; } /* visibility：看不見的也不能用 Tab 鍵、報讀器點到 */
   .tabbar-collapsed .nav button.active { background: none; font-size: 0; gap: 0; } /* 字級 0 藏字，只剩圖示 */
 }
-@media (prefers-reduced-motion: reduce) {
-  .nav, .nav button { transition: none; }
-}
-
 /* ---------- 內容 ---------- */
 
 main { max-width: 640px; margin: 0 auto; padding: var(--gutter); }
@@ -894,7 +886,8 @@ body[data-view="list"] .fab { display: grid; place-items: center; }
 /* ---------- 動態：短而安靜（發作時常對光與動態敏感），系統設定「減少動態效果」時完全不動 ---------- */
 @media (prefers-reduced-motion: no-preference) {
   /* 分頁切換：底部/頂部分頁按鈕的顏色與底色漸變 */
-  .nav button { transition: color .18s ease, background-color .18s ease; }
+  .nav button { transition: flex-grow .32s cubic-bezier(.3, .7, .2, 1), opacity .2s, visibility .32s, font-size .2s, color .18s ease, background-color .18s ease; } /* flex-grow 以下：手機分頁列縮成小圓 */
+  @media (max-width: 899px) { .nav { transition: width .32s cubic-bezier(.3, .7, .2, 1), height .32s cubic-bezier(.3, .7, .2, 1); } }
   .nav-icon .icon { transition: transform .18s ease; }
   .nav button.active .nav-icon .icon { transform: scale(1.08); }
 
