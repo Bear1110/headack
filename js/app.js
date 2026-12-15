@@ -10,6 +10,7 @@ import { createQuickFlow } from './quickflow.js';
 import { applyIcons, icon } from './icons.js';
 import { APP_VERSION } from './version.js';
 import { watchForUpdate } from './update.js';
+import { initTabbar } from './tabbar.js';
 import { renderCalendar as calendarHtml } from './calendar.js';
 import * as weather from './weather.js';
 
@@ -1267,6 +1268,7 @@ function bindEvents() {
   });
 
   document.querySelectorAll('.nav button').forEach((b) => b.addEventListener('click', () => showView(b.dataset.view)));
+  initTabbar({ tabs: '.nav', mobile: '(max-width: 899px)' }); // 手機分頁列往下滑縮成左下角小圓
 
   window.addEventListener('online', () => { trySync().finally(fillWeather); });
   window.addEventListener('offline', () => { syncState = 'offline'; renderSync(); });
