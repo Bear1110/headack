@@ -13,6 +13,7 @@ import { watchForUpdate } from './update.js';
 import { initTabbar } from './tabbar.js';
 import { renderCalendar as calendarHtml } from './calendar.js';
 import * as weather from './weather.js';
+import * as health from './health.js';
 
 const $ = (sel) => document.querySelector(sel);
 const pad = (n) => String(n).padStart(2, '0');
@@ -108,6 +109,7 @@ async function trySync() {
       store.setCachedSheetId(sheet.id);
     }
     const { conflicts } = await store.sync(sheet, token);
+    await syncHealth(token);
     syncState = 'idle';
     if (conflicts) toast(t('sync.conflicts', { n: conflicts }), 6000);
   } catch (e) {
@@ -264,6 +266,49 @@ function weatherSummary(r) {
   });
 }
 
+// ---------- 健康數據（選用，唯讀） ----------
+
+const healthOn = () => health.getPref() && !store.isDemo();
+const HEALTH_REFRESH_MS = 10 * 60 * 1000; // 分頁一天只由外部工具寫入幾次，不必每次存檔都重讀
+let healthReadAt = 0;
+
+// 讀取失敗不影響頭痛紀錄的同步，留著上次的資料
+async function syncHealth(token, { force = false } = {}) {
+  if (!healthOn() || !sheet || (!force && Date.now() - healthReadAt < HEALTH_REFRESH_MS)) return;
+  try {
+    health.setDays(health.parseDaily(await sheet.readTab(token, health.DAILY_SHEET) ?? []));
+    healthReadAt = Date.now();
+  } catch (e) {
+    console.warn('health read failed', e);
+  }
+}
+
+async function setHealth(on) {
+  health.setPref(on);
+  healthReadAt = 0;
+  render();
+  if (on && auth.getToken()) {
+    await syncHealth(auth.getToken(), { force: true });
+    render();
+  }
+}
+
+// 日曆選了某一天時的健康數據區塊；沒有資料就不顯示
+function healthDayHtml(day) {
+  const d = healthOn() && health.dayData(day);
+  if (!d) return '';
+  const lines = [
+    ['sleep', health.sleepText(t, d)],
+    ['stats', health.activityText(t, d)],
+    ['heart', health.heartText(t, d)],
+  ].filter(([, text]) => text);
+  if (!lines.length) return '';
+  return `<div class="health-day">
+    <h5>${escapeHtml(t('health.title'))}</h5>
+    ${lines.map(([ic, text]) => `<p class="small">${icon(ic)}${escapeHtml(text)}</p>`).join('')}
+  </div>`;
+}
+
 function emptyRecord() {
   return {
     id: newId(), start: nowLocal(), end: '', intensity: null, type: '', locations: [], pain_quality: [], aura: [], symptoms: [],
@@ -363,6 +408,9 @@ function openForm(record, preset = {}, { focus = '' } = {}) {
   const w = weatherSummary(r);
   $('#form-weather').innerHTML = w ? `<strong>${escapeHtml(t('weather.title'))}</strong> ${escapeHtml(w)}` : '';
   $('#form-weather').hidden = !w;
+  const sleep = healthOn() ? health.sleepText(t, health.sleepBefore(r.start)) : '';
+  $('#form-health').innerHTML = sleep ? `<strong>${escapeHtml(t('health.sleepBefore'))}</strong> ${escapeHtml(sleep)}` : '';
+  $('#form-health').hidden = !sleep;
   $('#btn-delete').hidden = !record;
   $('#form-error').hidden = true;
   openDialog($('#record-dialog'));
@@ -851,6 +899,7 @@ function renderDayDetail() {
     ${items.length
       ? `<ul class="record-list">${items.map((r) => recordItemHtml(r, { showType })).join('')}</ul>`
       : `<p class="muted small">${escapeHtml(t(calSelected ? 'cal.noEntries' : 'cal.noEntriesMonth'))}</p>`}
+    ${calSelected ? healthDayHtml(calSelected) : ''}
     ${calSelected ? `<button type="button" class="btn ghost small" data-add-day="${calSelected}">＋ ${escapeHtml(t('cal.addForDay'))}</button>` : ''}`;
 }
 
@@ -1078,6 +1127,9 @@ function renderThemeChoice() {
 function renderSettings() {
   $('#btn-demo').textContent = t(store.isDemo() ? 'demo.exit' : 'demo.enter');
   $('#weather-toggle').checked = weather.getPref() === 'on';
+  // 試算表裡有 health_daily 分頁才顯示（已開啟的也顯示，才關得掉）
+  $('#health-card').hidden = store.isDemo() || !(health.getPref() || sheet?.hasTab(health.DAILY_SHEET));
+  $('#health-toggle').checked = health.getPref();
   renderThemeChoice();
   const email = auth.getEmail();
   $('#account-email').textContent = email || t('auth.localOnly');
@@ -1220,6 +1272,7 @@ function bindEvents() {
   $('#btn-weather-on').addEventListener('click', enableWeather);
   $('#btn-weather-off').addEventListener('click', disableWeather);
   $('#weather-toggle').addEventListener('change', (e) => (e.target.checked ? enableWeather() : disableWeather()));
+  $('#health-toggle').addEventListener('change', (e) => setHealth(e.target.checked));
   $('.theme-seg').addEventListener('click', (e) => {
     const btn = e.target.closest('[data-theme-choice]');
     if (!btn) return;

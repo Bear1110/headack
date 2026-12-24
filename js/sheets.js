@@ -208,6 +208,20 @@ export class Spreadsheet {
     throw new Error('row_moved');
   }
 
+  // 試算表裡有沒有這個名稱的分頁（例如使用者自己的工具寫入的 health_daily）
+  hasTab(title) {
+    return Object.values(this.titles).includes(title);
+  }
+
+  // 讀取其他分頁的整張內容（唯讀）。先重新讀一次分頁清單：分頁可能是開啟網站之後才建立的。
+  // 沒有這個分頁時回傳 null。
+  async readTab(token, title) {
+    this.titles = await getSheetTitles(token, this.id);
+    if (!this.hasTab(title)) return null;
+    const data = await api(token, `${SHEETS}/${this.id}/values/${encodeURIComponent(quoteTitle(title))}`);
+    return data.values ?? [];
+  }
+
   // 清空所有紀錄：只清除標題列以下的內容，保留試算表檔案與標題列。
   // 之後 append 會從第 2 列重新開始寫。
   async clearAll(token) {

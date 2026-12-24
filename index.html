@@ -198,6 +198,15 @@
         <p class="muted small" data-i18n="weather.promptBody"></p>
         <p class="muted small"><a href="https://open-meteo.com/" target="_blank" rel="noopener" data-i18n="weather.credit"></a></p>
       </div>
+      <div id="health-card" class="card" hidden>
+        <h2 class="card-title"><span data-icon="sleep"></span><span data-i18n="health.title"></span></h2>
+        <p class="small" data-i18n="health.why"></p>
+        <label class="switch-row">
+          <input type="checkbox" id="health-toggle">
+          <span data-i18n="health.setting"></span>
+        </label>
+        <p class="muted small"><span data-i18n="health.readOnly"></span> <a href="https://github.com/Bear1110/headack/blob/main/docs/health-data.md" target="_blank" rel="noopener" data-i18n="health.formatLink"></a></p>
+      </div>
 
       <!-- 資料 -->
       <h3 class="settings-group" data-i18n="settings.groupData"></h3>
@@ -309,6 +318,7 @@
         <fieldset class="field"><legend data-i18n="form.triggers"></legend><div id="triggers-options" class="chips"></div></fieldset>
         <label class="field"><span data-i18n="form.notes"></span><textarea name="notes" rows="3"></textarea></label>
         <p id="form-weather" class="muted small weather-line" hidden></p>
+        <p id="form-health" class="muted small weather-line" hidden></p>
         <p id="form-error" class="error" hidden></p>
       </div>
       <div class="dialog-actions">

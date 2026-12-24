@@ -1,0 +1,149 @@
+// 健康數據（選用）：從試算表的 health_daily 分頁讀出每天的睡眠、步數、運動與心率，
+// 在日曆與紀錄旁邊一起顯示。這個分頁由使用者自己的工具（例如每天跑的 AI agent）寫入，
+// 本網站只讀不寫。欄位格式見 docs/health-data.md。
+//
+// 每一列是一天；睡眠欄位是「這天早上起床」的那一覺（日期 = 起床那天）。
+
+import { localDate } from './stats.js';
+
+export const DAILY_SHEET = 'health_daily';
+
+const PREF_KEY = 'hl.health'; // 'on' | 未設定（預設關閉）
+const CACHE_KEY = 'hl.healthDaily';
+
+// 試算表欄名 → 程式裡的欄位。欄名就是與寫入端的約定，改了兩邊要一起改。
+const COLUMNS = {
+  日期: 'date',
+  校正後步數: 'steps',
+  靜息心率_bpm: 'rhr',
+  HRV_ms: 'hrv',
+  運動時間_分: 'exercise_min',
+  跑步時間_分: 'run_min',
+  跑步距離_km: 'run_km',
+  步行時間_分: 'walk_min',
+  騎車時間_分: 'bike_min',
+  騎車距離_km: 'bike_km',
+  重訓時間_分: 'strength_min',
+  入睡時間: 'bedtime',
+  起床時間: 'waketime',
+  實際睡眠_小時: 'sleep_h',
+  深睡_小時: 'deep_h',
+  REM_小時: 'rem_h',
+  '睡眠效率_%': 'sleep_eff',
+};
+
+const TEXT_FIELDS = new Set(['date', 'bedtime', 'waketime']);
+
+export function getPref() {
+  try { return localStorage.getItem(PREF_KEY) === 'on'; } catch { return false; }
+}
+
+export function setPref(on) {
+  try {
+    if (on) localStorage.setItem(PREF_KEY, 'on');
+    else {
+      localStorage.removeItem(PREF_KEY);
+      localStorage.removeItem(CACHE_KEY);
+    }
+  } catch { /* ignore */ }
+  cache = on ? cache : new Map();
+}
+
+// 試算表裡的時間「2026-03-01 0:30」→ 本機時間字串「2026-03-01T00:30」（與頭痛紀錄的 start 同格式）
+function toIso(s) {
+  const m = /^(\d{4}-\d{2}-\d{2})[ T](\d{1,2}):(\d{2})/.exec(String(s).trim());
+  return m ? `${m[1]}T${m[2].padStart(2, '0')}:${m[3]}` : '';
+}
+
+function toNumber(v) {
+  if (v === '' || v == null) return null;
+  const n = Number(String(v).replace(/,/g, ''));
+  return Number.isFinite(n) ? n : null;
+}
+
+// 整張分頁（含標題列）→ Map<'YYYY-MM-DD', 一天的資料>。缺的欄位就是沒有，不報錯。
+export function parseDaily(rows) {
+  const [header = [], ...body] = rows ?? [];
+  const fields = header.map((h) => COLUMNS[String(h).trim()] ?? null);
+  const days = new Map();
+  for (const row of body) {
+    const day = {};
+    fields.forEach((f, i) => {
+      if (!f) return;
+      if (f === 'date') day.date = String(row[i] ?? '').trim().slice(0, 10);
+      else if (TEXT_FIELDS.has(f)) day[f] = toIso(row[i] ?? '');
+      else day[f] = toNumber(row[i]);
+    });
+    if (/^\d{4}-\d{2}-\d{2}$/.test(day.date ?? '')) days.set(day.date, day);
+  }
+  return days;
+}
+
+function readCache() {
+  try { return new Map(JSON.parse(localStorage.getItem(CACHE_KEY) || '[]')); } catch { return new Map(); }
+}
+
+let cache = getPref() ? readCache() : new Map();
+
+export function setDays(days) {
+  cache = days;
+  try { localStorage.setItem(CACHE_KEY, JSON.stringify([...days])); } catch { /* 空間不足 */ }
+}
+
+export function dayData(date) {
+  return cache.get(date) ?? null;
+}
+
+// 頭痛開始前的那一覺：開始那天起床的那一覺；但如果頭痛在那一覺入睡之前就開始（例如凌晨還沒睡），
+// 就是前一天起床的那一覺
+export function sleepBefore(start, days = cache) {
+  if (!start) return null;
+  const date = start.slice(0, 10);
+  const today = days.get(date);
+  if (today?.sleep_h != null && (!today.bedtime || today.bedtime <= start)) return today;
+  const d = new Date(`${date}T00:00`);
+  d.setDate(d.getDate() - 1);
+  const prev = days.get(localDate(d));
+  return prev?.sleep_h != null ? prev : null;
+}
+
+// ---------- 顯示文字 ----------
+
+const fmt = (n, digits = 1) => (n == null ? '' : String(Math.round(n * 10 ** digits) / 10 ** digits));
+const clock = (iso) => iso.slice(11, 16);
+
+// 睡眠一行：「睡眠 7 小時（深睡 1.2 · REM 1.5 · 效率 90%）00:30–08:00」
+export function sleepText(t, d) {
+  if (d?.sleep_h == null) return '';
+  const parts = [
+    d.deep_h != null ? t('health.deep', { h: fmt(d.deep_h) }) : '',
+    d.rem_h != null ? t('health.rem', { h: fmt(d.rem_h) }) : '',
+    d.sleep_eff != null ? t('health.eff', { p: fmt(d.sleep_eff, 0) }) : '',
+  ].filter(Boolean);
+  const range = d.bedtime && d.waketime ? ` ${clock(d.bedtime)}–${clock(d.waketime)}` : '';
+  return `${t('health.sleep', { h: fmt(d.sleep_h) })}${parts.length ? t('health.paren', { x: parts.join(' · ') }) : ''}${range}`;
+}
+
+// 活動一行：步數、運動總時間與各類運動
+export function activityText(t, d) {
+  if (!d) return '';
+  const sports = [
+    ['run', d.run_min, d.run_km],
+    ['walk', d.walk_min, null],
+    ['bike', d.bike_min, d.bike_km],
+    ['strength', d.strength_min, null],
+  ].filter(([, min]) => min > 0)
+    .map(([k, min, km]) => t(`health.sport.${k}`, { m: fmt(min, 0) }) + (km > 0 ? ` ${fmt(km)} km` : ''));
+  return [
+    d.steps != null ? t('health.steps', { n: Math.round(d.steps).toLocaleString() }) : '',
+    d.exercise_min > 0 ? t('health.exercise', { m: fmt(d.exercise_min, 0) }) + (sports.length ? t('health.paren', { x: sports.join(' · ') }) : '') : '',
+  ].filter(Boolean).join(' · ');
+}
+
+export function heartText(t, d) {
+  if (!d) return '';
+  return [
+    d.rhr != null ? t('health.rhr', { n: fmt(d.rhr, 0) }) : '',
+    d.hrv != null ? t('health.hrv', { n: fmt(d.hrv, 0) }) : '',
+  ].filter(Boolean).join(' · ');
+}

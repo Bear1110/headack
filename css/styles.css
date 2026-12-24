@@ -372,6 +372,10 @@ body[data-view="settings"] #view-settings { display: flex; }
 .cal-detail-head { display: flex; justify-content: space-between; align-items: baseline; gap: .5rem; }
 .cal-detail h4 { margin: 0; font-size: .95rem; }
 .cal-detail .record-list { gap: .4rem; }
+.health-day { border-top: 1px solid var(--border); padding-top: .5rem; }
+.health-day h5 { margin: 0 0 .25rem; font-size: .85rem; color: var(--muted); }
+.health-day p { margin: .2rem 0; display: flex; gap: .4rem; align-items: flex-start; }
+.health-day svg { flex: none; width: 1rem; height: 1rem; margin-top: .1rem; }
 
 /* 統計：篩選列 */
 #view-stats { gap: 1rem; }
