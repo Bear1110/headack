@@ -3,7 +3,7 @@
 // - 看診摘要：醫師會看的數據（頭痛天數、用藥天數與過度使用、發作特徵、叢集型、治療反應），可列印
 
 import { OPTIONS, MOH_THRESHOLDS, MED_BY_CODE } from './schema.js';
-import { RANGE_PRESETS, resolveRange, previousRange, filterRecords, analyze } from './analysis.js';
+import { RANGE_PRESETS, resolveRange, previousRange, filterRecords, analyze, MIN_DAYS_FOR_RATE } from './analysis.js';
 import { columnChart, tableView, proportionList, attachTooltips, applyProportions } from './charts.js';
 import { medLabel } from './widgets.js';
 import { icon } from './icons.js';
@@ -253,7 +253,7 @@ export function createStatsView(root, { t, getLang, getRecords, onAiAnalysis, em
         <thead><tr><th>${esc(t('st.colMonth'))}</th>${cats.map((c) => `<th class="num" title="${esc(t(`catDesc.${c}`))}">${esc(t(`cat.${c}`))}</th>`).join('')}<th class="num">${esc(t('st.colTotal'))}</th></tr></thead>
         <tbody>${medRows}</tbody>
       </table></div>
-      ${listMonths.length < a.months.length ? `<p class="muted small">${esc(t('st.onlyMedMonths'))}</p>` : ''}
+      ${listMonths.length < a.months.filter((m) => !m.noData).length ? `<p class="muted small">${esc(t('st.onlyMedMonths'))}</p>` : ''}
       ${catLegend(cats, a.meds)}
       <p class="muted small">${esc(t('st.medDaysWhy'))}</p>
       <p class="muted small">${esc(t('st.mohNote'))}</p>
@@ -330,7 +330,7 @@ export function createStatsView(root, { t, getLang, getRecords, onAiAnalysis, em
     // 資料涵蓋範圍與計算口徑：開始記錄之前的日子不算進平均
     const coverage = a.attacks ? `<p class="muted small coverage">${esc(t(a.coveredFrom > a.from ? 'st.coveragePartial' : 'st.coverage', {
       from: dateText(a.coveredFrom), to: dateText(a.to), n: a.coveredDays, first: dateText(trackedFrom),
-    }))} ${esc(t('st.definitions'))}</p>` : '';
+    }))} ${esc(t('st.definitions'))}${a.coveredDays < MIN_DAYS_FOR_RATE ? ` ${esc(t('st.rateTooShort', { n: MIN_DAYS_FOR_RATE }))}` : ''}</p>` : '';
 
     root.innerHTML = `${filtersHtml(all, range)}${coverage}<div class="stats-body" data-tab="${state.tab}">${body}</div>`;
     drawCharts();

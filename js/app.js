@@ -891,9 +891,15 @@ let listLimit = LIST_INITIAL;
 // 列表篩選與排序：頭痛類型（與表單、統計相同的清單，附筆數）＋幾個常用條件。
 // 存在 sessionStorage：切到別頁、打開一筆再關掉、重新整理都還在；關掉分頁才重設
 const LIST_KEY = 'hl.list';
+// 讀回時只留認得的值：舊版／新版存的未知條件會讓清單永遠是空的，又沒有按鈕可以取消
 const listFilter = (() => {
-  const base = { type: '', flags: [], sort: 'new' };
-  try { return { ...base, ...JSON.parse(sessionStorage.getItem(LIST_KEY) || '{}') }; } catch { return base; }
+  let saved = {};
+  try { saved = JSON.parse(sessionStorage.getItem(LIST_KEY) || '{}') ?? {}; } catch { /* ignore */ }
+  return {
+    type: OPTIONS.type.includes(saved.type) ? saved.type : '',
+    flags: Array.isArray(saved.flags) ? saved.flags.filter((k) => k in LIST_FLAGS) : [],
+    sort: saved.sort in LIST_SORTS ? saved.sort : 'new',
+  };
 })();
 const saveListFilter = () => { try { sessionStorage.setItem(LIST_KEY, JSON.stringify(listFilter)); } catch { /* ignore */ } };
 
@@ -1580,6 +1586,7 @@ function bindEvents() {
       listChanged();
       viewScroll.list = 0;
     }
+    if (card.dataset.go === 'calendar') goCal({ mode: 'month', month: thisMonth() }); // 卡片說的是本月
     showView(card.dataset.go);
   });
   $('#weather-toggle').addEventListener('change', (e) => (e.target.checked ? enableWeather() : disableWeather()));

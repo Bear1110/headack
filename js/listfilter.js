@@ -1,15 +1,18 @@
 // 清單的篩選與排序（純函式，方便測試）
 
+import { hasTime } from './stats.js';
+
 // 沒有結束時間、且在 72 小時內開始，才算「進行中」（匯入的舊紀錄常沒有結束時間）
 const ONGOING_WINDOW_MS = 72 * 3600 * 1000;
 export function isOngoing(r, { now = Date.now() } = {}) {
   return !!r.start && !r.end && now - new Date(r.start) < ONGOING_WINDOW_MS;
 }
 
-// 待補資料：已經結束（不是進行中），但缺結束時間、疼痛程度，或吃了藥沒填效果
+// 待補資料：已經結束（不是進行中），但缺結束時間、疼痛程度，或吃了藥沒填效果。
+// 只有日期、沒有時間的紀錄（多半是匯入的舊資料）不算：那些本來就補不回來，只會讓數字一直掛著
 // （第二個參數用物件：直接丟給 Array.filter 時，索引不會被當成 now）
 export function needsDetails(r, { now = Date.now() } = {}) {
-  if (!r.start || isOngoing(r, { now })) return false;
+  if (!r.start || !hasTime(r.start) || isOngoing(r, { now })) return false;
   return !r.end || !Number.isFinite(r.intensity) || (r.meds?.length > 0 && !r.med_effect);
 }
 
@@ -33,6 +36,6 @@ export const LIST_SORTS = {
 // { type, flags, sort }：類型單選、條件全部都要符合（AND）
 export function filterRecords(records, { type = '', flags = [], sort = 'new' } = {}) {
   return records
-    .filter((r) => (!type || (r.type || 'unknown') === type) && flags.every((k) => LIST_FLAGS[k]?.(r)))
+    .filter((r) => r.start && (!type || (r.type || 'unknown') === type) && flags.every((k) => LIST_FLAGS[k]?.(r)))
     .sort(LIST_SORTS[sort] ?? byNewest);
 }

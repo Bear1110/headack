@@ -10,6 +10,8 @@ import { MED_BY_CODE, MOH_THRESHOLDS } from './schema.js';
 import { daysCovered, localDate, addDays, dayDiff, hasTime } from './stats.js';
 
 export const DAYS_PER_MONTH = 30.44;
+// 涵蓋天數不到這麼多就不算「每月平均」：才記了幾天就換算成一個月，數字會被放大好幾倍
+export const MIN_DAYS_FOR_RATE = 28;
 const EFFECTIVE = new Set(['good', 'complete']);
 
 const dayOf = (iso) => iso.slice(0, 10);
@@ -242,7 +244,7 @@ export function analyze(records, { from, to, trackedFrom = from }) {
     from, to, rangeDays, coveredFrom, coveredDays, attacks: N,
     headacheDays: headacheDays.size,
     medDays: medDays.size,
-    perMonth: (n) => (coveredDays ? (n / coveredDays) * DAYS_PER_MONTH : null),
+    perMonth: (n) => (coveredDays >= MIN_DAYS_FOR_RATE ? (n / coveredDays) * DAYS_PER_MONTH : null),
     months, moh,
     chronicMonths: months.filter((m) => !m.partial && m.headacheDays >= 15).length,
     intensity: { n: intensities.length, median: median(intensities), mean: intensities.length ? intensities.reduce((a, b) => a + b, 0) / intensities.length : null, dist: intensityDist },

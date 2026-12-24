@@ -526,4 +526,5 @@ export default {
   'st.coverage': '涵蓋 {from}–{to}，共 {n} 天。',
   'st.coveragePartial': '你從 {first} 開始記錄，所以只算 {from}–{to}（{n} 天）；之前的日子算「沒有資料」，不是 0。',
   'st.definitions': '頭痛天數＝當天有任何頭痛紀錄（跨夜算兩天，同一天多筆只算一天）；用藥天數＝有吃藥的紀錄開始那天。',
+  'st.rateTooShort': '涵蓋未滿 {n} 天，先不算每月平均。',
 };

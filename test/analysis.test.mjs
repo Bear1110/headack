@@ -47,3 +47,12 @@ test('跨夜的發作：頭痛天數去重（同一天兩筆只算一天）', ()
   assert.equal(b.headacheDays, 3); // 15、16、17
   assert.equal(b.attacks, 3);
 });
+
+test('記錄不到 4 週：不換算每月平均（避免 1 天就變成每月 30 天）', async () => {
+  const { analyze } = await import('../js/analysis.js');
+  const r = { id: 'n', start: '2026-06-10T08:00', end: '2026-06-10T10:00', meds: [], aura: [] };
+  const a = analyze([r], { from: '2025-12-11', to: '2026-06-10', trackedFrom: '2026-06-10' });
+  assert.equal(a.coveredDays, 1);
+  assert.equal(a.headacheDays, 1);
+  assert.equal(a.perMonth(a.headacheDays), null);
+});

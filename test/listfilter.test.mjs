@@ -53,3 +53,12 @@ test('可以直接丟給 Array.filter（索引不會被當成現在時間）', (
   assert.equal([old].filter(needsDetails).length, 1);
   assert.equal([old].filter(isOngoing).length, 0);
 });
+
+test('只有日期的舊紀錄（匯入）不算待補資料', () => {
+  assert.equal(needsDetails(rec('y', '2025-03-01T00:00'), { now: NOW }), false);
+  assert.equal(needsDetails(rec('y', '2025-03-01'), { now: NOW }), false);
+});
+
+test('沒有開始時間的壞資料不會進清單', () => {
+  assert.deepEqual(filterRecords([done, { id: 'bad', start: '' }]).map((r) => r.id), ['a']);
+});
