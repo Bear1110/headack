@@ -21,7 +21,7 @@ function luminance(hex) {
     .map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
-export function contrast(a, b) {
+function contrast(a, b) {
   const [x, y] = [luminance(a), luminance(b)].sort((p, q) => q - p);
   return (x + 0.05) / (y + 0.05);
 }
@@ -54,4 +54,30 @@ for (const [name, theme] of [['淺色', light], ['深色', dark]]) {
 test('對比公式本身：黑白 21:1、同色 1:1', () => {
   assert.equal(contrast('#000000', '#ffffff').toFixed(1), '21.0');
   assert.equal(contrast('#777777', '#777777'), 1);
+});
+
+// 疼痛程度色階 hsl(120 - 程度×12, 65%, L)：L 與文字色依 CSS 裡的 --lvl-l / --lvl-fg
+function hslHex(h, s, l) {
+  s /= 100; l /= 100;
+  const k = (n) => (n + h / 30) % 12;
+  const a = s * Math.min(l, 1 - l);
+  const f = (n) => l - a * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1));
+  return `#${[f(0), f(8), f(4)].map((x) => Math.round(x * 255).toString(16).padStart(2, '0')).join('')}`;
+}
+test('疼痛程度色階：每一級的數字都 ≥ 4.5:1', () => {
+  const baseL = Number(css.match(/65% var\(--lvl-l, (\d+)%\)/)[1]);
+  const levelVars = (n) => {
+    const rules = [...css.matchAll(/^([^{}\n]*\.i\d+[^{}\n]*)\{([^}]*--lvl-(?:fg|l)[^}]*)\}/gm)]
+      .filter((m) => m[1].split(',').map((x) => x.trim()).includes(`.i${n}`));
+    const get = (key) => rules.map((m) => m[2].match(new RegExp(`--lvl-${key}:\\s*([^;]+);`))?.[1]).find(Boolean);
+    return { l: Number((get('l') ?? `${baseL}%`).replace('%', '')), fg: get('fg') };
+  };
+  const fails = [];
+  for (let n = 0; n <= 10; n++) {
+    const { l, fg } = levelVars(n);
+    assert.ok(fg, `.i${n} 沒有設定 --lvl-fg`);
+    const ratio = contrast(fg === '#fff' ? '#ffffff' : fg, hslHex(120 - n * 12, 65, l));
+    if (ratio < 4.5) fails.push(`i${n}: ${fg} on L${l}% = ${ratio.toFixed(2)}`);
+  }
+  assert.deepEqual(fails, []);
 });
