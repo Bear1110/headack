@@ -12,6 +12,7 @@ const PREFIX = demo ? 'hl.demo.' : 'hl.';
 const CACHE_KEY = `${PREFIX}records`;
 const OUTBOX_KEY = `${PREFIX}outbox`;
 const SHEET_KEY = `${PREFIX}sheetId`;
+const LAST_SYNC_KEY = `${PREFIX}lastSync`; // 上次「成功」同步完成的時間（ISO）
 
 export function isDemo() {
   return demo;
@@ -29,7 +30,7 @@ export function enterDemo(sampleRecords) {
 // 離開示範：丟掉示範資料。呼叫後請重新載入頁面。
 export function exitDemo() {
   try {
-    ['hl.demo.records', 'hl.demo.outbox', 'hl.demo.sheetId', DEMO_FLAG].forEach((k) => localStorage.removeItem(k));
+    ['hl.demo.records', 'hl.demo.outbox', 'hl.demo.sheetId', 'hl.demo.lastSync', DEMO_FLAG].forEach((k) => localStorage.removeItem(k));
   } catch { /* ignore */ }
 }
 
@@ -72,6 +73,11 @@ export function getCachedSheetId() {
 
 export function setCachedSheetId(id) {
   write(SHEET_KEY, id);
+}
+
+// 上次成功從試算表讀回資料的時間；從沒成功過是 null
+export function getLastSync() {
+  return read(LAST_SYNC_KEY, null);
 }
 
 function applyUpsert(list, record) {
@@ -171,6 +177,7 @@ export function sync(sheet, token) {
           if (r) applyUpsert(records, { ...r, ...op.changes });
         } else applyUpsert(records, op.record);
       }
+      write(LAST_SYNC_KEY, new Date().toISOString());
       persist();
       return { conflicts };
     } finally {
@@ -197,6 +204,9 @@ export function clearRecords() {
 export function clearLocal() {
   records = [];
   outbox = [];
-  try { localStorage.removeItem(SHEET_KEY); } catch { /* ignore */ }
+  try {
+    localStorage.removeItem(SHEET_KEY);
+    localStorage.removeItem(LAST_SYNC_KEY);
+  } catch { /* ignore */ }
   persist();
 }

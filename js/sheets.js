@@ -214,10 +214,10 @@ export class Spreadsheet {
   }
 
   // 讀取其他分頁的整張內容（唯讀）。找不到時重新讀一次分頁清單（分頁可能是開啟網站之後才建立的），
-  // 還是沒有就回傳空陣列。
+  // 還是沒有就回傳 null（和「分頁在、但是空的」分開）。
   async readTab(token, title) {
     if (!this.hasTab(title)) this.titles = await getSheetTitles(token, this.id);
-    if (!this.hasTab(title)) return [];
+    if (!this.hasTab(title)) return null;
     const data = await api(token, `${SHEETS}/${this.id}/values/${encodeURIComponent(quoteTitle(title))}?valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=FORMATTED_STRING`);
     return data.values ?? [];
   }

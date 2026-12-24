@@ -59,6 +59,7 @@
 }
 
 * { box-sizing: border-box; }
+[hidden] { display: none !important; } /* 元件自己的 display 不能蓋掉 hidden */
 
 body {
   margin: 0;
@@ -915,3 +916,38 @@ body[data-view="list"] .fab { display: grid; place-items: center; }
   .toast[hidden] { opacity: 0; transform: translateY(8px); }
   @starting-style { .toast:not([hidden]) { opacity: 0; transform: translateY(8px); } }
 }
+
+/* ---------- 資料來源狀態 ---------- */
+.source-strip {
+  display: flex; flex-wrap: wrap; gap: .35rem .9rem; width: 100%; min-height: var(--tap); margin: 0 0 .75rem; padding: .45rem .75rem;
+  border: 0; border-radius: 10px; background: var(--surface); color: var(--muted); font: inherit; font-size: .85rem; text-align: start; cursor: pointer;
+}
+.source-strip[hidden] { display: none; }
+.src-chip { display: inline-flex; align-items: center; gap: .35rem; }
+.src-chip .src-name { color: var(--text); font-weight: 600; }
+.src-chip .icon, .src-icon .icon { width: 16px; height: 16px; }
+[data-state="ok"] > .icon, [data-state="ok"] .src-icon { color: var(--good); }
+[data-state="local"] > .icon, [data-state="reconnect"] > .icon, [data-state="error"] > .icon, [data-state="offline"] > .icon,
+[data-state="missing"] > .icon, [data-state="empty"] > .icon, [data-state="stale"] > .icon,
+.src-row:is([data-state="local"], [data-state="reconnect"], [data-state="error"], [data-state="offline"], [data-state="missing"], [data-state="empty"], [data-state="stale"]) .src-icon { color: var(--warning-text); }
+.card-head { display: flex; align-items: center; justify-content: space-between; gap: .75rem; flex-wrap: wrap; }
+.sources-list { list-style: none; margin: .5rem 0 0; padding: 0; display: grid; gap: .75rem; }
+.src-row { display: flex; gap: .6rem; align-items: flex-start; }
+.src-row .src-icon { flex: none; width: 20px; display: inline-flex; justify-content: center; padding-top: .15rem; }
+.src-row strong { display: block; }
+.src-row .src-main, .src-row .src-detail { display: block; font-size: .9rem; }
+.src-row .src-detail { color: var(--muted); font-size: .85rem; }
+
+/* 讀取中：轉圈（減少動態時不轉，改成靜止的圈） */
+.spinner { display: inline-block; width: 14px; height: 14px; border: 2px solid currentColor; border-inline-end-color: transparent; border-radius: 50%; flex: none; }
+@media (prefers-reduced-motion: no-preference) { .spinner { animation: spin .8s linear infinite; } }
+@keyframes spin { to { transform: rotate(360deg); } }
+.btn.loading { cursor: progress; }
+
+/* 匯入：待確認（兩邊並排） */
+.suspects { list-style: none; padding: 0; display: grid; gap: .75rem; }
+.suspect { padding: .6rem .75rem; border-radius: 10px; background: var(--warning-bg); }
+.suspect-pair { display: grid; gap: .4rem; margin-top: .4rem; font-size: .9rem; }
+@media (min-width: 600px) { .suspect-pair { grid-template-columns: 1fr 1fr; } }
+.suspect-tag { display: block; font-size: .78rem; font-weight: 600; color: var(--warning-text); }
+.empty-state { padding: 1rem 0; }

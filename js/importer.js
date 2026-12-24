@@ -5,6 +5,7 @@
 // 解析刻意寬鬆：允許 ```json 圍欄、前後說明文字、各語言的選項名稱。
 
 import { OPTIONS, MEDS, MED_TIMINGS, LOCATIONS, newId } from './schema.js';
+import { hasTime } from './stats.js';
 import en from './locales/en.js';
 import zhTW from './locales/zh-TW.js';
 import zhCN from './locales/zh-CN.js';
@@ -248,9 +249,16 @@ function normalize(raw) {
   };
 }
 
-// 回傳 { records, duplicates, errors: [{ index, error }] }
+function looksSame(a, b) {
+  if (!a.start || a.start.slice(0, 10) !== b.start.slice(0, 10)) return false;
+  return a.start === b.start || !hasTime(a.start) || !hasTime(b.start);
+}
+
+// 回傳 { records, suspects: [{ record, match }], duplicates, errors: [{ index, error }] }
 // 與既有紀錄（或同批）開始時間「且」備註都相同者視為重複，略過。
 // 只比開始時間不夠：只有日期的舊資料，同一天可能有好幾次發作（例如叢集型頭痛）。
+// 匯出檔沒有 ID，沒辦法以 ID 為準；「像但不確定」的放進 suspects（待確認），不自動匯入，
+// 由使用者對照既有那一筆決定：同一天、而且開始時間相同或任一邊只有日期（00:00）。
 export function parseImport(text, existing) {
   const data = extractJson(text);
   const rows = Array.isArray(data) ? data : data?.records;
@@ -261,13 +269,17 @@ export function parseImport(text, existing) {
   const records = [];
   const errors = [];
   let duplicates = 0;
+  const suspects = [];
   rows.forEach((raw, index) => {
     const { record, error } = normalize(raw);
     if (error) return errors.push({ index, error });
     if (seen.has(key(record))) return duplicates++;
     seen.add(key(record));
-    records.push(record);
+    const match = existing.find((r) => looksSame(r, record));
+    if (match) suspects.push({ record, match });
+    else records.push(record);
   });
   records.sort((a, b) => a.start.localeCompare(b.start));
-  return { records, duplicates, errors };
+  suspects.sort((a, b) => a.record.start.localeCompare(b.record.start));
+  return { records, suspects, duplicates, errors };
 }

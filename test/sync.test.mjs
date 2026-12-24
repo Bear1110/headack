@@ -114,3 +114,27 @@ test('尚未送出的修改會合併成一筆，刪除會取消它', async () =>
     assert.equal(s.pendingCount(), 1); // 只剩刪除
   });
 });
+
+test('上次成功同步時間：成功才更新；失敗時保留上次的時間與本機資料', async () => {
+  fakeSheets();
+  const sheet = new Spreadsheet('sid', { 0: 'records' });
+  const a = await device('fresh');
+  await a(async (s) => {
+    assert.equal(s.getLastSync(), null); // 從沒同步過
+    s.saveRecord({ ...base }, { isNew: true });
+    await s.sync(sheet, 'tok');
+    const first = s.getLastSync();
+    assert.ok(first);
+    // 試算表壞掉：同步失敗，時間不變、紀錄還在、修改留在佇列
+    const ok = globalThis.fetch;
+    globalThis.fetch = async () => ({ ok: false, status: 500, statusText: 'boom', json: async () => ({}) });
+    s.saveRecord({ ...s.getRecords()[0], intensity: 5, updated_at: T(30) }, { isNew: false });
+    await assert.rejects(s.sync(sheet, 'tok'));
+    globalThis.fetch = ok;
+    assert.equal(s.getLastSync(), first);
+    assert.equal(s.getRecords()[0].intensity, 5);
+    assert.equal(s.pendingCount(), 1);
+    s.clearLocal(); // 登出：一併忘掉
+    assert.equal(s.getLastSync(), null);
+  });
+});

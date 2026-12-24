@@ -11,6 +11,7 @@ export const DAILY_SHEET = 'health_daily';
 
 const PREF_KEY = 'hl.health'; // 'on' | 未設定（預設關閉）
 const CACHE_KEY = 'hl.healthDaily';
+const META_KEY = 'hl.healthMeta'; // { lastOk：上次成功讀取（ISO）, tabFound：試算表有沒有這個分頁 }
 
 // 試算表欄名 → 程式裡的欄位。欄名就是與寫入端的約定，改了兩邊要一起改。
 const COLUMNS = {
@@ -31,6 +32,7 @@ const COLUMNS = {
   深睡_小時: 'deep_h',
   REM_小時: 'rem_h',
   '睡眠效率_%': 'sleep_eff',
+  更新時間: 'updated', // 寫入工具最後一次更新這一列的時間（原樣保留，只用來顯示）
 };
 
 const TIME_FIELDS = new Set(['bedtime', 'waketime']);
@@ -50,8 +52,12 @@ export function setPref(on) {
 // 關閉、登出或換帳號時丟掉本機暫存
 export function clearDays() {
   cache = new Map();
+  meta = {};
   readAt = 0;
-  try { localStorage.removeItem(CACHE_KEY); } catch { /* ignore */ }
+  try {
+    localStorage.removeItem(CACHE_KEY);
+    localStorage.removeItem(META_KEY);
+  } catch { /* ignore */ }
 }
 
 // 試算表裡的時間「2026-03-01 0:30」→ 本機時間字串「2026-03-01T00:30」（與頭痛紀錄的 start 同格式）
@@ -78,6 +84,7 @@ export function parseDaily(rows) {
       if (!f) return;
       if (f === 'date') day.date = String(row[i] ?? '').trim().slice(0, 10);
       else if (TIME_FIELDS.has(f)) day[f] = toIso(row[i] ?? '');
+      else if (f === 'updated') day.updated = String(row[i] ?? '').trim();
       else day[f] = toNumber(row[i]);
     });
     if (/^\d{4}-\d{2}-\d{2}$/.test(day.date ?? '')) days.set(day.date, day);
@@ -85,11 +92,12 @@ export function parseDaily(rows) {
   return days;
 }
 
-function readCache() {
-  try { return new Map(JSON.parse(localStorage.getItem(CACHE_KEY) || '[]')); } catch { return new Map(); }
+function readJson(key, fallback) {
+  try { return JSON.parse(localStorage.getItem(key) || 'null') ?? fallback; } catch { return fallback; }
 }
 
-let cache = getPref() ? readCache() : new Map();
+let cache = getPref() ? new Map(readJson(CACHE_KEY, [])) : new Map();
+let meta = getPref() ? readJson(META_KEY, {}) : {};
 let readAt = 0; // 上次從試算表讀取的時間（本次開啟頁面）；0 = 還沒讀過
 
 // 距離上次讀取超過 ms 才需要再讀
@@ -102,10 +110,31 @@ export function markRead() {
   readAt = Date.now();
 }
 
-export function setDays(days) {
+// 下次同步一定重讀（手動重新整理）
+export function markStale() {
+  readAt = 0;
+}
+
+// 讀取成功：tabFound = 試算表有沒有這個分頁（沒有時 days 是空的）
+export function setDays(days, { tabFound = true } = {}) {
   cache = days;
+  meta = { lastOk: new Date().toISOString(), tabFound };
   markRead();
-  try { localStorage.setItem(CACHE_KEY, JSON.stringify([...days])); } catch { /* 空間不足 */ }
+  try {
+    localStorage.setItem(CACHE_KEY, JSON.stringify([...days]));
+    localStorage.setItem(META_KEY, JSON.stringify(meta));
+  } catch { /* 空間不足 */ }
+}
+
+// 給狀態顯示用：上次成功讀取、分頁在不在、有幾天、最新一天、寫入工具最後更新的時間
+export function summary() {
+  let newest = '';
+  let sourceUpdated = '';
+  for (const d of cache.values()) {
+    if (d.date > newest) newest = d.date;
+    if (d.updated && d.updated > sourceUpdated) sourceUpdated = d.updated;
+  }
+  return { lastOk: meta.lastOk ?? null, tabFound: meta.tabFound, days: cache.size, newest, sourceUpdated };
 }
 
 export function dayData(date) {

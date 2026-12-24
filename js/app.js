@@ -14,6 +14,7 @@ import { initTabbar } from './tabbar.js';
 import { renderCalendar as calendarHtml } from './calendar.js';
 import * as weather from './weather.js';
 import * as health from './health.js';
+import { sheetStatus, healthStatus, emptyState } from './freshness.js';
 
 const $ = (sel) => document.querySelector(sel);
 const pad = (n) => String(n).padStart(2, '0');
@@ -183,7 +184,18 @@ function disarmAutoReconnect() {
   document.removeEventListener('click', onAutoReconnectClick, true);
 }
 
+// 登出會清掉這台裝置上的紀錄副本；還有沒寫入試算表的紀錄時，那些會永久遺失，要先說清楚
+function openSignOut() {
+  const pending = store.pendingCount();
+  $('#signout-body').textContent = t('signout.body', { n: store.getRecords().length });
+  $('#signout-pending').textContent = pending ? t('signout.pending', { n: pending }) : '';
+  $('#signout-pending').hidden = !pending;
+  $('#btn-signout-confirm').textContent = t(pending ? 'signout.confirmLose' : 'auth.signOut');
+  openDialog($('#signout-dialog'));
+}
+
 function signOut() {
+  $('#signout-dialog').close();
   auth.signOut();
   store.clearLocal();
   health.clearDays();
@@ -273,21 +285,31 @@ function weatherSummary(r) {
 const healthOn = () => health.getPref() && !store.isDemo();
 const HEALTH_REFRESH_MS = 10 * 60 * 1000; // 分頁一天只由外部工具寫入幾次，不必每次存檔都重讀
 
-// 讀取失敗不影響頭痛紀錄的同步，留著上次的資料
+// 讀取失敗不影響頭痛紀錄的同步，留著上次的資料（並標示讀取失敗）
+let healthReading = false;
+let healthError = false;
 async function syncHealth(token) {
   if (!healthOn() || !sheet || !health.isStale(HEALTH_REFRESH_MS)) return;
+  healthReading = true;
+  renderSources();
   try {
     const rows = await sheet.readTab(token, health.DAILY_SHEET);
-    if (healthOn()) health.setDays(health.parseDaily(rows)); // 讀取期間被關掉了就不要再存回本機
+    // 讀取期間被關掉了就不要再存回本機
+    if (healthOn()) health.setDays(health.parseDaily(rows ?? []), { tabFound: rows != null });
+    healthError = false;
   } catch (e) {
     health.markRead();
+    healthError = true;
     console.warn('health read failed', e);
+  } finally {
+    healthReading = false;
   }
 }
 
 async function setHealth(on) {
   health.setPref(on);
   health.clearDays(); // 開啟時也從頭讀
+  healthError = false;
   render();
   if (on && auth.getToken()) {
     await syncHealth(auth.getToken());
@@ -311,6 +333,101 @@ function healthDayHtml(day) {
   </div>`;
 }
 
+// ---------- 資料來源狀態 ----------
+//
+// 「網站同步到哪裡」與「資料本身新不新」分開顯示，每個來源各自一列，一個來源過期不會被另一個蓋掉。
+
+function sources() {
+  const sheetSt = sheetStatus({
+    demo: store.isDemo(), email: auth.getEmail(), hasToken: auth.hasValidToken(), syncState,
+    lastOk: store.getLastSync(), pending: store.pendingCount(),
+  });
+  const showHealth = healthOn() || (!store.isDemo() && !!sheet?.hasTab(health.DAILY_SHEET));
+  const healthSt = showHealth
+    ? healthStatus({ on: healthOn(), email: auth.getEmail(), reading: healthReading, error: healthError, today: localDate(new Date()), ...health.summary() })
+    : null;
+  return { sheet: sheetSt, health: healthSt };
+}
+
+const PROBLEM = new Set(['local', 'reconnect', 'error', 'offline', 'missing', 'empty', 'stale']);
+const sourceIcon = (state) => (state === 'loading' ? '<span class="spinner" aria-hidden="true"></span>'
+  : PROBLEM.has(state) ? icon('alert') : state === 'off' ? '' : icon('check'));
+
+// 一個來源的說明：主狀態一句，加上時間細節
+function sheetLines(s) {
+  const main = t(`src.sheet.${s.state}`);
+  const details = [];
+  if (s.state !== 'local') details.push(s.lastOk ? t('src.lastOk', { t: formatDateTime(s.lastOk) }) : t('src.never'));
+  if (['error', 'offline', 'reconnect'].includes(s.state) && s.lastOk) details.push(t('src.showingOld', { t: formatDateTime(s.lastOk) }));
+  if (s.pending) details.push(t('src.pending', { n: s.pending }));
+  return { main, details };
+}
+
+function healthLines(h) {
+  const main = h.state === 'stale' ? t('src.health.stale', { n: h.lateDays })
+    : h.state === 'ok' ? t('src.health.ok', { d: dateLabel(new Date(`${h.newest}T00:00`)) })
+    : t(`src.health.${h.state}`);
+  const details = [];
+  if (h.lastOk) details.push(t('src.health.readAt', { t: formatDateTime(h.lastOk) }));
+  if (h.sourceUpdated) details.push(t('src.health.sourceAt', { t: h.sourceUpdated }));
+  if (h.days && ['ok', 'stale', 'error'].includes(h.state)) details.push(t('src.health.range', { n: h.days, d: dateLabel(new Date(`${h.newest}T00:00`)) }));
+  return { main, details };
+}
+
+function sourceRowHtml(key, st, lines, compact) {
+  const label = t(`src.${key}`);
+  if (compact) {
+    return `<span class="src-chip" data-state="${st.state}">${sourceIcon(st.state)}<span><span class="src-name">${escapeHtml(label)}</span> ${escapeHtml(lines.main)}${st.pending ? ` · ${escapeHtml(t('sync.pending', { n: st.pending }))}` : ''}</span></span>`;
+  }
+  return `<li class="src-row" data-state="${st.state}">
+    <span class="src-icon">${sourceIcon(st.state)}</span>
+    <div><strong>${escapeHtml(label)}</strong><span class="src-main">${escapeHtml(lines.main)}</span>
+      ${lines.details.map((d) => `<span class="src-detail">${escapeHtml(d)}</span>`).join('')}</div>
+  </li>`;
+}
+
+let refreshing = false;
+function renderSources() {
+  const { sheet: s, health: h } = sources();
+  const strip = $('#source-strip');
+  const card = $('#sources-list');
+  if (s.state === 'demo') {
+    strip.hidden = true;
+    card.innerHTML = `<li class="src-row"><div>${escapeHtml(t('demo.banner'))}</div></li>`;
+    $('#btn-refresh').hidden = true;
+    return;
+  }
+  const rows = [['sheet', s, sheetLines(s)], ...(h ? [['health', h, healthLines(h)]] : [])];
+  strip.hidden = false;
+  strip.innerHTML = rows.map(([k, st, l]) => sourceRowHtml(k, st, l, true)).join('');
+  card.innerHTML = rows.map(([k, st, l]) => sourceRowHtml(k, st, l, false)).join('');
+  const btn = $('#btn-refresh');
+  btn.hidden = !auth.getEmail();
+  btn.disabled = refreshing || syncState === 'syncing';
+  btn.classList.toggle('loading', refreshing);
+  btn.innerHTML = `${refreshing ? '<span class="spinner" aria-hidden="true"></span>' : icon('refresh')}<span>${escapeHtml(t(refreshing ? 'src.refreshing' : 'src.refresh'))}</span>`;
+}
+
+// 手動重新整理：兩個來源都重讀；失敗時畫面保留上次成功的資料，並說清楚
+async function refreshSources() {
+  if (!auth.hasValidToken()) return signIn();
+  refreshing = true;
+  health.markStale();
+  renderSources();
+  await trySync();
+  refreshing = false;
+  render();
+  const failed = syncState === 'error' || syncState === 'offline' || healthError;
+  toast(t(failed ? 'src.refreshFailed' : 'src.refreshed'), failed ? 6000 : 3000);
+}
+
+// 沒有任何紀錄時要說哪一句（讀取中／讀不到／只知道本機沒有／真的 0 筆）
+function emptyText() {
+  const s = sources().sheet;
+  const kind = emptyState(s);
+  return t(`empty.${kind}`, { t: s.lastOk ? formatDateTime(s.lastOk) : '' });
+}
+
 function emptyRecord() {
   return {
     id: newId(), start: nowLocal(), end: '', intensity: null, type: '', locations: [], pain_quality: [], aura: [], symptoms: [],
@@ -320,7 +437,14 @@ function emptyRecord() {
 
 // 先存檔（就算接下來什麼都不填，開始時間也已記下），再跳出一題一題的快速問答
 let quickFlow = null;
+// 防連點：剛剛（RECENT_START_MS 內）才按過「頭痛開始了」、那筆還在進行中，就不再新增一筆，回到那一筆的問答
+const RECENT_START_MS = 2 * 60 * 1000;
 function quickStart() {
+  const recent = store.getRecords().find((r) => isOngoing(r) && Date.now() - new Date(r.created_at || r.start) < RECENT_START_MS);
+  if (recent) {
+    toast(t('log.alreadyStarted'));
+    return quickFlow.open(recent.id, 'start');
+  }
   const record = emptyRecord();
   buzz(40);
   save(record, true, { quiet: true });
@@ -345,10 +469,16 @@ function endRecord(id) {
   else toast(t('undo.ended'), 6000, { label: t('undo.undo'), run: () => save({ ...r }, false, { quiet: true }) });
 }
 
-// 進行中卡片上的「吃了 X」：一鍵記下用藥（用量 1、時間是現在），同一種藥再按一次就是再吃一次
+// 進行中卡片上的「吃了 X」：一鍵記下用藥（用量 1、時間是現在），同一種藥再按一次就是再吃一次。
+// 防連點：同一種藥在 MED_REPEAT_MS 內再按，視為誤觸，不重複記（要再記一次等一下再按，或在細節裡改用量）
+const MED_REPEAT_MS = 5000;
+const lastMedTap = new Map(); // `${id}:${code}` → 時間
 function takeMed(id, code) {
   const r = store.getRecords().find((x) => x.id === id);
   if (!r) return;
+  const tapKey = `${id}:${code}`;
+  if (Date.now() - (lastMedTap.get(tapKey) ?? 0) < MED_REPEAT_MS) return toast(t('log.medDuplicate'));
+  lastMedTap.set(tapKey, Date.now());
   buzz(20);
   const med = newDose(code, { intensity: r.intensity, at: nowLocal() });
   save({ ...r, meds: [...(r.meds ?? []), med] }, false, { quiet: true });
@@ -536,6 +666,7 @@ async function exportRecords() {
 let importer = null; // 用到才載入
 let importPrompt = '';
 let pendingImport = [];
+let pendingSuspects = []; // 待確認：跟既有紀錄可能是同一次發作，使用者勾了才匯入
 
 async function openImport() {
   importer ??= await import('./importer.js');
@@ -560,6 +691,7 @@ function previewImport() {
   const box = $('#import-preview');
   const btn = $('#btn-import-confirm');
   pendingImport = [];
+  pendingSuspects = [];
   btn.disabled = true;
   btn.textContent = t('import.title');
   if (!text) {
@@ -574,27 +706,49 @@ function previewImport() {
     return;
   }
   pendingImport = result.records;
+  pendingSuspects = result.suspects;
   const n = pendingImport.length;
-  const shown = pendingImport.slice(0, 20).map((r) => {
-    const parts = [formatDateTime(r.start), recordSummary(r), Number.isFinite(r.intensity) ? `${r.intensity}/10` : ''];
-    return `<li>${escapeHtml(parts.filter(Boolean).join(' · '))}</li>`;
-  }).join('');
+  const line = (r) => escapeHtml([formatDateTime(r.start), recordSummary(r), Number.isFinite(r.intensity) ? `${r.intensity}/10` : '', r.notes].filter(Boolean).join(' · '));
+  const shown = pendingImport.slice(0, 20).map((r) => `<li>${line(r)}</li>`).join('');
+  // 待確認：兩邊並排，預設不匯入
+  const suspects = pendingSuspects.map((s, i) => `
+    <li class="suspect">
+      <label class="switch-row"><input type="checkbox" data-suspect="${i}"><span>${escapeHtml(t('import.suspectInclude'))}</span></label>
+      <div class="suspect-pair">
+        <div><span class="suspect-tag">${escapeHtml(t('import.suspectNew'))}</span>${line(s.record)}</div>
+        <div><span class="suspect-tag">${escapeHtml(t('import.suspectOld'))}</span>${line(s.match)}</div>
+      </div>
+    </li>`).join('');
   box.innerHTML = `
-    <p class="ok">${escapeHtml(t('import.ready', { n }))}</p>
+    <p class="ok">${icon('check')} ${escapeHtml(t('import.ready', { n }))}</p>
     ${result.duplicates ? `<p class="muted small">${escapeHtml(t('import.duplicates', { n: result.duplicates }))}</p>` : ''}
-    ${result.errors.length ? `<p class="error small">${escapeHtml(t('import.errors', { n: result.errors.length }))}</p>` : ''}
-    ${n ? `<ul>${shown}${n > 20 ? `<li class="muted">${escapeHtml(t('import.more', { n: n - 20 }))}</li>` : ''}</ul>` : ''}`;
+    ${result.errors.length ? `<p class="error small">${icon('alert')} ${escapeHtml(t('import.errors', { n: result.errors.length }))}</p>` : ''}
+    ${n ? `<ul>${shown}${n > 20 ? `<li class="muted">${escapeHtml(t('import.more', { n: n - 20 }))}</li>` : ''}</ul>` : ''}
+    ${pendingSuspects.length ? `
+      <h3 class="form-section">${icon('alert')} ${escapeHtml(t('import.suspectTitle', { n: pendingSuspects.length }))}</h3>
+      <p class="muted small">${escapeHtml(t('import.suspectHelp'))}</p>
+      <ul class="suspects">${suspects}</ul>` : ''}`;
+  updateImportButton();
+}
+
+const chosenSuspects = () => [...document.querySelectorAll('#import-preview [data-suspect]:checked')].map((el) => pendingSuspects[Number(el.dataset.suspect)].record);
+
+function updateImportButton() {
+  const n = pendingImport.length + chosenSuspects().length;
+  const btn = $('#btn-import-confirm');
   btn.disabled = !n;
   btn.textContent = t('import.confirm', { n });
 }
 
 function confirmImport(e) {
   e.preventDefault();
-  if (!pendingImport.length) return;
+  const chosen = [...pendingImport, ...chosenSuspects()];
+  if (!chosen.length) return;
   const now = new Date().toISOString();
-  const list = pendingImport.map((r) => ({ ...r, created_at: now, updated_at: now }));
+  const list = chosen.map((r) => ({ ...r, created_at: now, updated_at: now }));
   store.importRecords(list);
   pendingImport = [];
+  pendingSuspects = [];
   $('#import-dialog').close();
   toast(t('import.done', { n: list.length }));
   showView('list');
@@ -691,10 +845,12 @@ function renderOngoing() {
         ${quickMeds.map((c) => `<button type="button" class="chip-btn" data-action="med" data-value="${c}">＋ ${escapeHtml(t(`med.${c}`))}</button>`).join('')}
       </div>
       <div class="actions">
-        <button class="btn" data-action="end">${t('log.end')}</button>
         ${stale
-    ? `<button class="btn ghost" data-action="end-at">${t('log.endAt')}</button>`
-    : `<button class="btn ghost" data-action="details">${t('log.details')}</button>`}
+    // 開始很久了：「現在結束」多半會記錯時間，主要按鈕改成選擇結束時間
+    ? `<button class="btn" data-action="end-at">${t('log.endAt')}</button>
+        <button class="btn ghost" data-action="end">${t('log.endNow')}</button>`
+    : `<button class="btn" data-action="end">${t('log.end')}</button>
+        <button class="btn ghost" data-action="details">${t('log.details')}</button>`}
       </div>
     </div>`;
   }).join('');
@@ -756,7 +912,7 @@ function renderList() {
   const all = [...store.getRecords()].sort((a, b) => (b.start || '').localeCompare(a.start || ''));
   renderListFilters(all);
   if (!all.length) {
-    $('#record-list').innerHTML = `<li class="muted">${t('list.empty')}</li>`;
+    $('#record-list').innerHTML = `<li class="muted empty-state">${escapeHtml(emptyText())}</li>`;
     return;
   }
   const list = all.filter((r) => (!listFilter.type || (r.type || 'unknown') === listFilter.type) && (!listFilter.aura || r.aura?.length));
@@ -1145,6 +1301,7 @@ function renderSettings() {
 
 function render() {
   renderSync();
+  renderSources();
   renderInstall();
   renderOngoing();
   renderHomeSummary();
@@ -1195,7 +1352,13 @@ function bindEvents() {
 
   $('#btn-signin').addEventListener('click', signIn);
   $('#btn-sync').addEventListener('click', trySync);
-  $('#btn-signout').addEventListener('click', signOut);
+  $('#btn-refresh').addEventListener('click', refreshSources);
+  $('#source-strip').addEventListener('click', () => {
+    showView('settings');
+    $('#sources-card').scrollIntoView({ block: 'start' });
+  });
+  $('#btn-signout').addEventListener('click', openSignOut);
+  $('#btn-signout-confirm').addEventListener('click', signOut);
   $('#btn-quick-start').addEventListener('click', quickStart);
   $('#btn-full').addEventListener('click', () => openForm(null));
   $('#fab').addEventListener('click', () => openForm(null));
@@ -1243,7 +1406,7 @@ function bindEvents() {
   document.addEventListener('click', (e) => e.target.closest('[data-close-dialog]')?.closest('dialog')?.close());
   $('#btn-delete').addEventListener('click', deleteEditing);
 
-  statsView = createStatsView($('#view-stats'), { t, getLang, getRecords: store.getRecords, onAiAnalysis: openAiDialog });
+  statsView = createStatsView($('#view-stats'), { t, getLang, getRecords: store.getRecords, onAiAnalysis: openAiDialog, emptyText });
   $('#ai-presets').addEventListener('change', updateAiPrompt);
   $('#ai-counts').addEventListener('change', updateAiPrompt);
   $('#ai-notes').addEventListener('change', updateAiPrompt);
@@ -1304,6 +1467,7 @@ function bindEvents() {
   $('#btn-import').addEventListener('click', openImport);
   $('#btn-copy-prompt').addEventListener('click', copyPrompt);
   $('#import-text').addEventListener('input', previewImport);
+  $('#import-preview').addEventListener('change', (e) => { if (e.target.matches('[data-suspect]')) updateImportButton(); });
   // 直接選擇匯出的 JSON 檔：讀進文字框，沿用同一套解析與預覽
   $('#import-file').addEventListener('change', async (e) => {
     const file = e.target.files?.[0];

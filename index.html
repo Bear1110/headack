@@ -91,6 +91,8 @@
     <noscript><p class="card">Headack is a free headache diary that stores your entries in your own Google Drive. Please enable JavaScript to use it.<br>Headack 是免費的頭痛日記，紀錄存在你自己的 Google 雲端硬碟。請啟用 JavaScript 以使用本網站。</p></noscript>
     <!-- 記錄：手機的首頁；桌機時與列表並排 -->
     <section id="view-log" class="view">
+      <!-- 各資料來源的狀態（點了到設定的「資料來源」） -->
+      <button type="button" id="source-strip" class="source-strip" hidden data-i18n-attr="aria-label:src.title"></button>
       <button id="btn-quick-start" class="btn huge">
         <img class="huge-logo" src="icons/bear.webp" alt="" width="120" height="113">
         <span data-i18n="log.start">Headache started</span>
@@ -165,6 +167,15 @@
           </div>
           <button id="btn-signout" class="btn ghost small" hidden data-i18n="auth.signOut"></button>
         </div>
+      </div>
+
+      <!-- 資料來源：各來源的同步狀態與時間 -->
+      <div id="sources-card" class="card">
+        <div class="card-head">
+          <h2 class="card-title"><span data-icon="cloud"></span><span data-i18n="src.title"></span></h2>
+          <button type="button" id="btn-refresh" class="btn ghost small btn-with-icon" hidden><span data-icon="refresh"></span><span data-i18n="src.refresh"></span></button>
+        </div>
+        <ul id="sources-list" class="sources-list"></ul>
       </div>
 
       <!-- 偏好 -->
@@ -424,6 +435,22 @@
         <span class="spacer"></span>
         <button type="button" id="btn-clear-cancel" class="btn ghost" data-close-dialog data-i18n="form.cancel"></button>
         <button type="submit" id="btn-clear-confirm" class="btn danger-solid" disabled data-i18n="clear.confirm"></button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- 登出：說明會清掉這台裝置上的副本，還沒寫入試算表的會遺失 -->
+  <dialog id="signout-dialog" class="confirm-dialog">
+    <form method="dialog">
+      <div class="dialog-body">
+        <h2 data-i18n="signout.title"></h2>
+        <p id="signout-body"></p>
+        <p id="signout-pending" class="warning small" hidden></p>
+      </div>
+      <div class="dialog-actions">
+        <span class="spacer"></span>
+        <button type="submit" class="btn ghost" data-i18n="form.cancel"></button>
+        <button type="button" id="btn-signout-confirm" class="btn danger-solid"></button>
       </div>
     </form>
   </dialog>

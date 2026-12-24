@@ -18,7 +18,7 @@ function loadState() {
   try { return { ...def, ...JSON.parse(localStorage.getItem(STATE_KEY) || '{}') }; } catch { return def; }
 }
 
-export function createStatsView(root, { t, getLang, getRecords, onAiAnalysis }) {
+export function createStatsView(root, { t, getLang, getRecords, onAiAnalysis, emptyText }) {
   let state = loadState();
   const save = () => { try { localStorage.setItem(STATE_KEY, JSON.stringify(state)); } catch { /* ignore */ } };
 
@@ -319,8 +319,9 @@ export function createStatsView(root, { t, getLang, getRecords, onAiAnalysis }) 
     const medText = ['all', 'with', 'without'].includes(state.meds) ? t(`st.meds_${state.meds}`) : t(`med.${state.meds}`);
     const filtersText = `${dateText(range.from)} – ${dateText(range.to)} · ${typeText} · ${medText}`;
 
+    // 完全沒有紀錄時由呼叫端說明原因（還沒登入、讀取中、讀不到、真的 0 筆）
     const body = !a.attacks
-      ? `<p class="muted empty-state">${esc(t('st.noData'))}</p>`
+      ? `<p class="muted empty-state">${esc(!all.length && emptyText ? emptyText() : t('st.noData'))}</p>`
       : state.tab === 'doctor' ? doctorHtml(a, filtersText) : selfHtml(a, hasPrev ? prev : null);
 
     root.innerHTML = `${filtersHtml(all, range)}<div class="stats-body" data-tab="${state.tab}">${body}</div>`;
