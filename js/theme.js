@@ -1,13 +1,14 @@
 // 主題（淺色／深色）：在 <head> 以一般 script 載入，畫面畫出來之前就套用，避免閃一下。
-// 偏好存在 localStorage（'light' / 'dark'；沒有＝跟隨系統），結果寫在 <html data-theme>，CSS 依此換色。
+// 偏好存在 localStorage（'light' / 'dark' / 'system'），結果寫在 <html data-theme>，CSS 依此換色。
+// 沒選過的人預設深色：偏頭痛常怕光，深色是這個網站主要的樣子；要跟隨系統可以在設定裡選。
 (() => {
   const KEY = 'hl.theme';
   const media = matchMedia('(prefers-color-scheme: dark)');
   const pref = () => {
     try {
       const v = localStorage.getItem(KEY);
-      return v === 'light' || v === 'dark' ? v : 'system';
-    } catch { return 'system'; }
+      return v === 'light' || v === 'dark' || v === 'system' ? v : 'dark';
+    } catch { return 'dark'; }
   };
   const apply = () => {
     const p = pref();
@@ -22,8 +23,7 @@
     get: pref,
     set(v) {
       try {
-        if (v === 'light' || v === 'dark') localStorage.setItem(KEY, v);
-        else localStorage.removeItem(KEY);
+        localStorage.setItem(KEY, v === 'light' || v === 'system' ? v : 'dark');
       } catch { /* ignore */ }
       apply();
     },

@@ -15,10 +15,10 @@ const { base, stop } = await startServer(repo);
 const browser = await chromium.launch();
 const records = await fixtureRecords(repo);
 
-async function open(seed, { width = 390 } = {}) {
+async function open(seed, { width = 390, colorScheme = 'light' } = {}) {
   const mobile = width < 900;
   const context = await browser.newContext({
-    viewport: { width, height: 800 }, isMobile: mobile, hasTouch: mobile, locale: 'zh-TW', serviceWorkers: 'block',
+    viewport: { width, height: 800 }, isMobile: mobile, hasTouch: mobile, locale: 'zh-TW', serviceWorkers: 'block', colorScheme,
   });
   await context.addInitScript(seedScript, seed);
   await context.route('https://accounts.google.com/**', (r) => r.abort());
@@ -156,6 +156,20 @@ await check('鍵盤：Tab 到的每個東西都看得到焦點外框（前 25 �
     if (info && !info.outline) missing.push(info.name);
   }
   assert.deepEqual(missing, []);
+  assert.deepEqual(errors, []);
+  await close();
+});
+
+await check('主題：沒選過預設深色（即使系統是淺色）；選「跟隨系統」就跟系統，重新整理後還在', async () => {
+  const { page, errors, close } = await open({ onboarding: 'done' }, { colorScheme: 'light' });
+  const theme = () => page.evaluate(() => document.documentElement.dataset.theme);
+  assert.equal(await theme(), 'dark');
+  await nav(page, 'settings');
+  await page.click('[data-theme-choice="system"]');
+  assert.equal(await theme(), 'light');
+  await page.reload();
+  await page.waitForSelector('#btn-quick-start');
+  assert.equal(await theme(), 'light', '選了跟隨系統，重新整理不會變回深色');
   assert.deepEqual(errors, []);
   await close();
 });
