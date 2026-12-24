@@ -218,7 +218,7 @@ export class Spreadsheet {
   async readTab(token, title) {
     this.titles = await getSheetTitles(token, this.id);
     if (!this.hasTab(title)) return null;
-    const data = await api(token, `${SHEETS}/${this.id}/values/${encodeURIComponent(quoteTitle(title))}`);
+    const data = await api(token, `${SHEETS}/${this.id}/values/${encodeURIComponent(quoteTitle(title))}?valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=FORMATTED_STRING`);
     return data.values ?? [];
   }
 

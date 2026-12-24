@@ -136,6 +136,7 @@ function signIn({ quiet = false } = {}) {
           // TODO（待討論）：前一個帳號尚未同步的修改目前會送到新帳號。
           sheet = null;
           store.setCachedSheetId(null);
+          resetHealth();
         }
         auth.setEmail(email);
       } catch (e) {
@@ -185,6 +186,7 @@ function disarmAutoReconnect() {
 function signOut() {
   auth.signOut();
   store.clearLocal();
+  resetHealth();
   sheet = null;
   render();
 }
@@ -276,11 +278,19 @@ let healthReadAt = 0;
 async function syncHealth(token, { force = false } = {}) {
   if (!healthOn() || !sheet || (!force && Date.now() - healthReadAt < HEALTH_REFRESH_MS)) return;
   try {
-    health.setDays(health.parseDaily(await sheet.readTab(token, health.DAILY_SHEET) ?? []));
+    const rows = await sheet.readTab(token, health.DAILY_SHEET);
+    if (!healthOn()) return; // 讀取期間被關掉了：不要再存回本機
+    health.setDays(health.parseDaily(rows ?? []));
     healthReadAt = Date.now();
   } catch (e) {
     console.warn('health read failed', e);
   }
+}
+
+// 登出或換帳號：丟掉前一個帳號的健康數據，下次同步立刻重讀
+function resetHealth() {
+  health.clearDays();
+  healthReadAt = 0;
 }
 
 async function setHealth(on) {
@@ -299,7 +309,7 @@ function healthDayHtml(day) {
   if (!d) return '';
   const lines = [
     ['sleep', health.sleepText(t, d)],
-    ['stats', health.activityText(t, d)],
+    ['stats', health.activityText(t, d, getLang())],
     ['heart', health.heartText(t, d)],
   ].filter(([, text]) => text);
   if (!lines.length) return '';

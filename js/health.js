@@ -41,12 +41,15 @@ export function getPref() {
 export function setPref(on) {
   try {
     if (on) localStorage.setItem(PREF_KEY, 'on');
-    else {
-      localStorage.removeItem(PREF_KEY);
-      localStorage.removeItem(CACHE_KEY);
-    }
+    else localStorage.removeItem(PREF_KEY);
   } catch { /* ignore */ }
-  cache = on ? cache : new Map();
+  if (!on) clearDays();
+}
+
+// 關閉、登出或換帳號時丟掉本機暫存
+export function clearDays() {
+  cache = new Map();
+  try { localStorage.removeItem(CACHE_KEY); } catch { /* ignore */ }
 }
 
 // 試算表裡的時間「2026-03-01 0:30」→ 本機時間字串「2026-03-01T00:30」（與頭痛紀錄的 start 同格式）
@@ -55,9 +58,10 @@ function toIso(s) {
   return m ? `${m[1]}T${m[2].padStart(2, '0')}:${m[3]}` : '';
 }
 
+// 以 UNFORMATTED_VALUE 讀取，數字欄位是 number；寫成文字的也接受，但不猜千分位或小數逗號
 function toNumber(v) {
   if (v === '' || v == null) return null;
-  const n = Number(String(v).replace(/,/g, ''));
+  const n = Number(v);
   return Number.isFinite(n) ? n : null;
 }
 
@@ -95,12 +99,13 @@ export function dayData(date) {
 }
 
 // 頭痛開始前的那一覺：開始那天起床的那一覺；但如果頭痛在那一覺入睡之前就開始（例如凌晨還沒睡），
-// 就是前一天起床的那一覺
+// 就是前一天起床的那一覺。時間 00:00 代表只知道日期（匯入的舊紀錄），一律取當天的。
 export function sleepBefore(start, days = cache) {
   if (!start) return null;
   const date = start.slice(0, 10);
   const today = days.get(date);
-  if (today?.sleep_h != null && (!today.bedtime || today.bedtime <= start)) return today;
+  const timeKnown = start.slice(11, 16) !== '00:00';
+  if (today?.sleep_h != null && (!timeKnown || !today.bedtime || today.bedtime <= start)) return today;
   const d = new Date(`${date}T00:00`);
   d.setDate(d.getDate() - 1);
   const prev = days.get(localDate(d));
@@ -125,7 +130,7 @@ export function sleepText(t, d) {
 }
 
 // 活動一行：步數、運動總時間與各類運動
-export function activityText(t, d) {
+export function activityText(t, d, lang) {
   if (!d) return '';
   const sports = [
     ['run', d.run_min, d.run_km],
@@ -135,7 +140,7 @@ export function activityText(t, d) {
   ].filter(([, min]) => min > 0)
     .map(([k, min, km]) => t(`health.sport.${k}`, { m: fmt(min, 0) }) + (km > 0 ? ` ${fmt(km)} km` : ''));
   return [
-    d.steps != null ? t('health.steps', { n: Math.round(d.steps).toLocaleString() }) : '',
+    d.steps != null ? t('health.steps', { n: Math.round(d.steps).toLocaleString(lang) }) : '',
     d.exercise_min > 0 ? t('health.exercise', { m: fmt(d.exercise_min, 0) }) + (sports.length ? t('health.paren', { x: sports.join(' · ') }) : '') : '',
   ].filter(Boolean).join(' · ');
 }
