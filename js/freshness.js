@@ -14,8 +14,15 @@ export const HEALTH_STALE_DAYS = 2;
 // - error / offline：上次同步失敗，畫面上是 lastOk 那次的資料（加上本機還沒送出的修改）
 // - ok：已同步
 // pending（本機還沒寫入試算表的筆數）獨立回傳，不會讓 ok 蓋掉它
+// 同步失敗、離線、登入過期：畫面上是上次成功同步的資料
+export const isFailed = (state) => state === 'error' || state === 'offline' || state === 'reconnect';
+
+// 畫面的語氣：ok ✓、warn ⚠、busy 讀取中、''（關閉、示範）
+const TONE = { ok: 'ok', loading: 'busy', off: '', demo: '' };
+const withTone = (st) => ({ ...st, tone: TONE[st.state] ?? 'warn' });
+
 export function sheetStatus({ demo = false, email, hasToken, syncState, lastOk, pending = 0 }) {
-  if (demo) return { state: 'demo', pending: 0, lastOk: null };
+  if (demo) return withTone({ state: 'demo', pending: 0, lastOk: null });
   let state;
   if (!email) state = 'local';
   else if (!hasToken) state = 'reconnect';
@@ -24,14 +31,18 @@ export function sheetStatus({ demo = false, email, hasToken, syncState, lastOk, 
   else if (syncState === 'error') state = 'error';
   else if (!lastOk) state = 'loading'; // 有權杖但還沒成功同步過一次：還不知道雲端有什麼
   else state = 'ok';
-  return { state, pending, lastOk: lastOk ?? null };
+  return withTone({ state, pending, lastOk: lastOk ?? null });
 }
 
 // 健康數據分頁（外部工具寫入，網站只讀）
 // - off：沒開啟；local：沒登入讀不到；loading：讀取中；error：讀取失敗（顯示上次讀到的）
 // - missing：試算表沒有這個分頁；empty：分頁在、但沒有任何一天（真的是 0）
 // - stale：最新一天距今超過 HEALTH_STALE_DAYS；ok
-export function healthStatus({ on, email, reading = false, error = false, tabFound, days = 0, newest = '', lastOk, sourceUpdated = '', today }) {
+export function healthStatus(input) {
+  return withTone(healthState(input));
+}
+
+function healthState({ on, email, reading = false, error = false, tabFound, days = 0, newest = '', lastOk, sourceUpdated = '', today }) {
   const base = { lastOk: lastOk ?? null, newest: newest || null, sourceUpdated: sourceUpdated || null, days };
   if (!on) return { ...base, state: 'off' };
   if (reading) return { ...base, state: 'loading' };
@@ -51,7 +62,7 @@ export function healthStatus({ on, email, reading = false, error = false, tabFou
 // - zeroAsOf：現在連不上，但上次成功同步（lastOk）時是 0 筆
 export function emptyState(sheet) {
   if (sheet.state === 'loading') return 'loading';
-  if (sheet.state === 'error' || sheet.state === 'offline' || sheet.state === 'reconnect') return sheet.lastOk ? 'zeroAsOf' : 'error';
+  if (isFailed(sheet.state)) return sheet.lastOk ? 'zeroAsOf' : 'error';
   if (sheet.state === 'local') return 'local';
   return 'zero';
 }

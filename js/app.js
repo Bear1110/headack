@@ -14,7 +14,7 @@ import { initTabbar } from './tabbar.js';
 import { renderCalendar as calendarHtml } from './calendar.js';
 import * as weather from './weather.js';
 import * as health from './health.js';
-import { sheetStatus, healthStatus, emptyState } from './freshness.js';
+import { sheetStatus, healthStatus, emptyState, isFailed } from './freshness.js';
 
 const $ = (sel) => document.querySelector(sel);
 const pad = (n) => String(n).padStart(2, '0');
@@ -191,6 +191,7 @@ function openSignOut() {
   $('#signout-pending').textContent = pending ? t('signout.pending', { n: pending }) : '';
   $('#signout-pending').hidden = !pending;
   $('#btn-signout-confirm').textContent = t(pending ? 'signout.confirmLose' : 'auth.signOut');
+  $('#btn-signout-confirm').className = pending ? 'btn danger-solid' : 'btn'; // 只有會遺失資料時才用危險樣式
   openDialog($('#signout-dialog'));
 }
 
@@ -285,9 +286,8 @@ function weatherSummary(r) {
 const healthOn = () => health.getPref() && !store.isDemo();
 const HEALTH_REFRESH_MS = 10 * 60 * 1000; // 分頁一天只由外部工具寫入幾次，不必每次存檔都重讀
 
-// 讀取失敗不影響頭痛紀錄的同步，留著上次的資料（並標示讀取失敗）
+// 讀取失敗不影響頭痛紀錄的同步，留著上次的資料（失敗狀態記在 health.js，畫面據此標示）
 let healthReading = false;
-let healthError = false;
 async function syncHealth(token) {
   if (!healthOn() || !sheet || !health.isStale(HEALTH_REFRESH_MS)) return;
   healthReading = true;
@@ -296,10 +296,8 @@ async function syncHealth(token) {
     const rows = await sheet.readTab(token, health.DAILY_SHEET);
     // 讀取期間被關掉了就不要再存回本機
     if (healthOn()) health.setDays(health.parseDaily(rows ?? []), { tabFound: rows != null });
-    healthError = false;
   } catch (e) {
-    health.markRead();
-    healthError = true;
+    health.markFailed();
     console.warn('health read failed', e);
   } finally {
     healthReading = false;
@@ -309,7 +307,6 @@ async function syncHealth(token) {
 async function setHealth(on) {
   health.setPref(on);
   health.clearDays(); // 開啟時也從頭讀
-  healthError = false;
   render();
   if (on && auth.getToken()) {
     await syncHealth(auth.getToken());
@@ -336,76 +333,72 @@ function healthDayHtml(day) {
 // ---------- 資料來源狀態 ----------
 //
 // 「網站同步到哪裡」與「資料本身新不新」分開顯示，每個來源各自一列，一個來源過期不會被另一個蓋掉。
+// 頂端的同步圖示、首頁狀態列、設定的資料來源卡片都從 currentSheetStatus() 這一個判斷來。
 
-function sources() {
-  const sheetSt = sheetStatus({
-    demo: store.isDemo(), email: auth.getEmail(), hasToken: auth.hasValidToken(), syncState,
-    lastOk: store.getLastSync(), pending: store.pendingCount(),
-  });
-  const showHealth = healthOn() || (!store.isDemo() && !!sheet?.hasTab(health.DAILY_SHEET));
-  const healthSt = showHealth
-    ? healthStatus({ on: healthOn(), email: auth.getEmail(), reading: healthReading, error: healthError, today: localDate(new Date()), ...health.summary() })
-    : null;
-  return { sheet: sheetSt, health: healthSt };
+const currentSheetStatus = () => sheetStatus({
+  demo: store.isDemo(), email: auth.getEmail(), hasToken: auth.hasValidToken(), syncState,
+  lastOk: store.getLastSync(), pending: store.pendingCount(),
+});
+
+function currentHealthStatus() {
+  const show = healthOn() || (!store.isDemo() && !!sheet?.hasTab(health.DAILY_SHEET));
+  return show ? healthStatus({ on: healthOn(), email: auth.getEmail(), reading: healthReading, today: localDate(new Date()), ...health.summary() }) : null;
 }
 
-const PROBLEM = new Set(['local', 'reconnect', 'error', 'offline', 'missing', 'empty', 'stale']);
-const sourceIcon = (state) => (state === 'loading' ? '<span class="spinner" aria-hidden="true"></span>'
-  : PROBLEM.has(state) ? icon('alert') : state === 'off' ? '' : icon('check'));
+// tone：ok ✓、warn ⚠、busy（讀取中）、空白（關閉）；顏色以外一律有圖示
+const sourceIcon = (tone) => ({ ok: icon('check'), warn: icon('alert'), busy: icon('cloudSync') }[tone] ?? '');
 
-// 一個來源的說明：主狀態一句，加上時間細節
+// 一個來源：主狀態一句（首頁狀態列只用這句），加上時間細節（設定裡顯示）
 function sheetLines(s) {
-  const main = t(`src.sheet.${s.state}`);
   const details = [];
-  if (s.state !== 'local') details.push(s.lastOk ? t('src.lastOk', { t: formatDateTime(s.lastOk) }) : t('src.never'));
-  if (['error', 'offline', 'reconnect'].includes(s.state) && s.lastOk) details.push(t('src.showingOld', { t: formatDateTime(s.lastOk) }));
+  if (s.state !== 'local') {
+    details.push(!s.lastOk ? t('src.never') : t(isFailed(s.state) ? 'src.showingOld' : 'src.lastOk', { t: formatDateTime(s.lastOk) }));
+  }
   if (s.pending) details.push(t('src.pending', { n: s.pending }));
-  return { main, details };
+  return { main: t(`src.sheet.${s.state}`), details };
 }
 
 function healthLines(h) {
+  const newest = h.newest ? dateLabel(new Date(`${h.newest}T00:00`)) : '';
   const main = h.state === 'stale' ? t('src.health.stale', { n: h.lateDays })
-    : h.state === 'ok' ? t('src.health.ok', { d: dateLabel(new Date(`${h.newest}T00:00`)) })
+    : h.state === 'ok' ? t('src.health.ok', { d: newest })
     : t(`src.health.${h.state}`);
   const details = [];
   if (h.lastOk) details.push(t('src.health.readAt', { t: formatDateTime(h.lastOk) }));
   if (h.sourceUpdated) details.push(t('src.health.sourceAt', { t: h.sourceUpdated }));
-  if (h.days && ['ok', 'stale', 'error'].includes(h.state)) details.push(t('src.health.range', { n: h.days, d: dateLabel(new Date(`${h.newest}T00:00`)) }));
+  if (h.days) details.push(t('src.health.range', { n: h.days, d: newest }));
   return { main, details };
 }
 
-function sourceRowHtml(key, st, lines, compact) {
-  const label = t(`src.${key}`);
-  if (compact) {
-    return `<span class="src-chip" data-state="${st.state}">${sourceIcon(st.state)}<span><span class="src-name">${escapeHtml(label)}</span> ${escapeHtml(lines.main)}${st.pending ? ` · ${escapeHtml(t('sync.pending', { n: st.pending }))}` : ''}</span></span>`;
-  }
-  return `<li class="src-row" data-state="${st.state}">
-    <span class="src-icon">${sourceIcon(st.state)}</span>
-    <div><strong>${escapeHtml(label)}</strong><span class="src-main">${escapeHtml(lines.main)}</span>
-      ${lines.details.map((d) => `<span class="src-detail">${escapeHtml(d)}</span>`).join('')}</div>
+const sourceChipHtml = (key, st, l) => `<span class="src-chip" data-tone="${st.tone}">${sourceIcon(st.tone)}<span><span class="src-name">${escapeHtml(t(`src.${key}`))}</span> ${escapeHtml(l.main)}${st.pending ? ` · ${escapeHtml(t('sync.pending', { n: st.pending }))}` : ''}</span></span>`;
+
+const sourceRowHtml = (key, st, l) => `<li class="src-row" data-tone="${st.tone}">
+    <span class="src-icon">${sourceIcon(st.tone)}</span>
+    <div><strong>${escapeHtml(t(`src.${key}`))}</strong><span class="src-main">${escapeHtml(l.main)}</span>
+      ${l.details.map((d) => `<span class="src-detail">${escapeHtml(d)}</span>`).join('')}</div>
   </li>`;
-}
 
 let refreshing = false;
-function renderSources() {
-  const { sheet: s, health: h } = sources();
+function renderSources(s = currentSheetStatus()) {
+  const h = currentHealthStatus();
   const strip = $('#source-strip');
-  const card = $('#sources-list');
+  const btn = $('#btn-refresh');
   if (s.state === 'demo') {
     strip.hidden = true;
-    card.innerHTML = `<li class="src-row"><div>${escapeHtml(t('demo.banner'))}</div></li>`;
-    $('#btn-refresh').hidden = true;
+    btn.hidden = true;
+    $('#sources-list').innerHTML = `<li class="src-row"><div>${escapeHtml(t('demo.banner'))}</div></li>`;
     return;
   }
   const rows = [['sheet', s, sheetLines(s)], ...(h ? [['health', h, healthLines(h)]] : [])];
   strip.hidden = false;
-  strip.innerHTML = rows.map(([k, st, l]) => sourceRowHtml(k, st, l, true)).join('');
-  card.innerHTML = rows.map(([k, st, l]) => sourceRowHtml(k, st, l, false)).join('');
-  const btn = $('#btn-refresh');
+  // 首頁只放開著的來源；關掉的健康數據只在設定裡看得到
+  strip.innerHTML = rows.filter(([, st]) => st.state !== 'off').map((r) => sourceChipHtml(...r)).join('');
+  $('#sources-list').innerHTML = rows.map((r) => sourceRowHtml(...r)).join('');
+  const busy = refreshing || syncState === 'syncing';
   btn.hidden = !auth.getEmail();
-  btn.disabled = refreshing || syncState === 'syncing';
-  btn.classList.toggle('loading', refreshing);
-  btn.innerHTML = `${refreshing ? '<span class="spinner" aria-hidden="true"></span>' : icon('refresh')}<span>${escapeHtml(t(refreshing ? 'src.refreshing' : 'src.refresh'))}</span>`;
+  btn.disabled = busy;
+  btn.dataset.tone = busy ? 'busy' : '';
+  btn.innerHTML = `${icon(busy ? 'cloudSync' : 'refresh')}<span>${escapeHtml(t(refreshing ? 'src.refreshing' : 'src.refresh'))}</span>`;
 }
 
 // 手動重新整理：兩個來源都重讀；失敗時畫面保留上次成功的資料，並說清楚
@@ -413,19 +406,19 @@ async function refreshSources() {
   if (!auth.hasValidToken()) return signIn();
   refreshing = true;
   health.markStale();
-  renderSources();
   await trySync();
   refreshing = false;
-  render();
-  const failed = syncState === 'error' || syncState === 'offline' || healthError;
+  renderSources();
+  const failed = isFailed(syncState) || health.summary().error;
   toast(t(failed ? 'src.refreshFailed' : 'src.refreshed'), failed ? 6000 : 3000);
 }
 
-// 沒有任何紀錄時要說哪一句（讀取中／讀不到／只知道本機沒有／真的 0 筆）
-function emptyText() {
-  const s = sources().sheet;
-  const kind = emptyState(s);
-  return t(`empty.${kind}`, { t: s.lastOk ? formatDateTime(s.lastOk) : '' });
+// 沒有紀錄時要說哪一句：一筆都沒有 → 說明原因（讀取中／讀不到／只知道本機沒有／真的 0 筆）；
+// 有紀錄只是這個範圍沒有 → fallbackKey
+function emptyText(fallbackKey) {
+  if (store.getRecords().length) return t(fallbackKey);
+  const s = currentSheetStatus();
+  return t(`empty.${emptyState(s)}`, { t: s.lastOk ? formatDateTime(s.lastOk) : '' });
 }
 
 function emptyRecord() {
@@ -437,15 +430,25 @@ function emptyRecord() {
 
 // 先存檔（就算接下來什麼都不填，開始時間也已記下），再跳出一題一題的快速問答
 let quickFlow = null;
-// 防連點：剛剛（RECENT_START_MS 內）才按過「頭痛開始了」、那筆還在進行中，就不再新增一筆，回到那一筆的問答
-const RECENT_START_MS = 2 * 60 * 1000;
+// 防連點：同一個動作在 ms 內又按一次就回傳 true（呼叫端決定怎麼處理）
+const lastTaps = new Map();
+function tappedRecently(key, ms) {
+  const now = Date.now();
+  const recent = now - (lastTaps.get(key) ?? 0) < ms;
+  lastTaps.set(key, now);
+  return recent;
+}
+
+// 兩分鐘內再按「頭痛開始了」：不再新增一筆，回到剛剛那一筆的問答
+let lastStartedId = null;
 function quickStart() {
-  const recent = store.getRecords().find((r) => isOngoing(r) && Date.now() - new Date(r.created_at || r.start) < RECENT_START_MS);
+  const recent = tappedRecently('start', 2 * 60 * 1000) && store.getRecords().find((r) => r.id === lastStartedId && isOngoing(r));
   if (recent) {
     toast(t('log.alreadyStarted'));
     return quickFlow.open(recent.id, 'start');
   }
   const record = emptyRecord();
+  lastStartedId = record.id;
   buzz(40);
   save(record, true, { quiet: true });
   quickFlow.open(record.id, 'start');
@@ -470,15 +473,11 @@ function endRecord(id) {
 }
 
 // 進行中卡片上的「吃了 X」：一鍵記下用藥（用量 1、時間是現在），同一種藥再按一次就是再吃一次。
-// 防連點：同一種藥在 MED_REPEAT_MS 內再按，視為誤觸，不重複記（要再記一次等一下再按，或在細節裡改用量）
-const MED_REPEAT_MS = 5000;
-const lastMedTap = new Map(); // `${id}:${code}` → 時間
+// 防連點：同一種藥 5 秒內再按，視為誤觸，不重複記（要再記一次等一下再按，或在細節裡改用量）
 function takeMed(id, code) {
   const r = store.getRecords().find((x) => x.id === id);
   if (!r) return;
-  const tapKey = `${id}:${code}`;
-  if (Date.now() - (lastMedTap.get(tapKey) ?? 0) < MED_REPEAT_MS) return toast(t('log.medDuplicate'));
-  lastMedTap.set(tapKey, Date.now());
+  if (tappedRecently(`med:${id}:${code}`, 5000)) return toast(t('log.medDuplicate'));
   buzz(20);
   const med = newDose(code, { intensity: r.intensity, at: nowLocal() });
   save({ ...r, meds: [...(r.meds ?? []), med] }, false, { quiet: true });
@@ -712,7 +711,7 @@ function previewImport() {
   const shown = pendingImport.slice(0, 20).map((r) => `<li>${line(r)}</li>`).join('');
   // 待確認：兩邊並排，預設不匯入
   const suspects = pendingSuspects.map((s, i) => `
-    <li class="suspect">
+    <li class="suspect warning">
       <label class="switch-row"><input type="checkbox" data-suspect="${i}"><span>${escapeHtml(t('import.suspectInclude'))}</span></label>
       <div class="suspect-pair">
         <div><span class="suspect-tag">${escapeHtml(t('import.suspectNew'))}</span>${line(s.record)}</div>
@@ -760,6 +759,8 @@ function confirmImport(e) {
 function renderSync() {
   const demo = store.isDemo();
   $('#demo-banner').hidden = !demo;
+  const sheetSt = currentSheetStatus();
+  renderSources(sheetSt); // 狀態列、資料來源卡片跟頂端圖示一起更新，不會一邊說同步中、一邊說已同步
   if (demo) {
     $('#sync-status').textContent = '';
     $('#btn-signin').hidden = true;
@@ -774,15 +775,15 @@ function renderSync() {
   const banner = $('#banner');
 
   // 雲朵 icon + 未同步筆數；完整文字放在 title / aria-label（桌機另外顯示文字）
-  let kind = '';
-  let text = '';
   // 登入過、權杖過期：狀態改由「重新連線」圖示按鈕表示（雲朵＋斜線），不另外顯示狀態
-  const reconnect = !!email && !hasToken;
-  if (reconnect) [kind, text] = ['', ''];
-  else if (syncState === 'syncing') [kind, text] = ['cloudSync', t('sync.syncing')];
-  else if (syncState === 'offline' || syncState === 'error') [kind, text] = ['cloudOff', t(syncState === 'offline' ? 'sync.offline' : 'sync.failed')];
-  else if (pending) [kind, text] = [hasToken ? 'cloudUp' : 'cloudOff', t('sync.pending', { n: pending })];
-  else if (hasToken) [kind, text] = ['cloudCheck', t('sync.synced')];
+  const reconnect = sheetSt.state === 'reconnect';
+  const [kind, text] = {
+    reconnect: ['', ''],
+    loading: ['cloudSync', t('sync.syncing')],
+    offline: ['cloudOff', t('sync.offline')],
+    error: ['cloudOff', t('sync.failed')],
+  }[sheetSt.state] ?? (pending ? [hasToken ? 'cloudUp' : 'cloudOff', t('sync.pending', { n: pending })]
+    : hasToken ? ['cloudCheck', t('sync.synced')] : ['', '']);
   status.innerHTML = kind ? `${icon(kind)}${pending ? `<span class="sync-count">${pending}</span>` : ''}<span class="sync-text">${escapeHtml(text)}</span>` : '';
   status.title = text;
   status.setAttribute('aria-label', text);
@@ -816,10 +817,11 @@ function renderSync() {
   if (hasToken) expiryTimer = setTimeout(renderSync, auth.msUntilExpiry() + 1000);
   $('#btn-sync').hidden = !hasToken || !pending || syncState === 'syncing';
 
+  // 首頁已經有狀態列，失敗／離線不再另外跳橫幅
+  const onHome = document.body.dataset.view === 'log';
   let msg = '';
-  if (!email && !(document.body.dataset.view === 'log' && needsBackup())) msg = t('auth.localOnly');
-  else if (syncState === 'error') msg = t('sync.failed');
-  else if (syncState === 'offline') msg = t('sync.offline');
+  if (!email && !(onHome && needsBackup())) msg = t('auth.localOnly');
+  else if (!onHome && isFailed(sheetSt.state) && sheetSt.state !== 'reconnect') msg = t(`sync.${sheetSt.state === 'offline' ? 'offline' : 'failed'}`);
   banner.textContent = msg;
   banner.hidden = !msg;
 }
@@ -912,7 +914,7 @@ function renderList() {
   const all = [...store.getRecords()].sort((a, b) => (b.start || '').localeCompare(a.start || ''));
   renderListFilters(all);
   if (!all.length) {
-    $('#record-list').innerHTML = `<li class="muted empty-state">${escapeHtml(emptyText())}</li>`;
+    $('#record-list').innerHTML = `<li class="muted empty-state">${escapeHtml(emptyText('list.empty'))}</li>`;
     return;
   }
   const list = all.filter((r) => (!listFilter.type || (r.type || 'unknown') === listFilter.type) && (!listFilter.aura || r.aura?.length));
@@ -1056,7 +1058,7 @@ function renderDayDetail() {
     </div>
     ${items.length
       ? `<ul class="record-list">${items.map((r) => recordItemHtml(r, { showType })).join('')}</ul>`
-      : `<p class="muted small">${escapeHtml(t(calSelected ? 'cal.noEntries' : 'cal.noEntriesMonth'))}</p>`}
+      : `<p class="muted small">${escapeHtml(emptyText(calSelected ? 'cal.noEntries' : 'cal.noEntriesMonth'))}</p>`}
     ${calSelected ? healthDayHtml(calSelected) : ''}
     ${calSelected ? `<button type="button" class="btn ghost small" data-add-day="${calSelected}">＋ ${escapeHtml(t('cal.addForDay'))}</button>` : ''}`;
 }
@@ -1301,7 +1303,6 @@ function renderSettings() {
 
 function render() {
   renderSync();
-  renderSources();
   renderInstall();
   renderOngoing();
   renderHomeSummary();

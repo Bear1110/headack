@@ -92,7 +92,7 @@
     <!-- 記錄：手機的首頁；桌機時與列表並排 -->
     <section id="view-log" class="view">
       <!-- 各資料來源的狀態（點了到設定的「資料來源」） -->
-      <button type="button" id="source-strip" class="source-strip" hidden data-i18n-attr="aria-label:src.title"></button>
+      <button type="button" id="source-strip" class="source-strip" hidden></button>
       <button id="btn-quick-start" class="btn huge">
         <img class="huge-logo" src="icons/bear.webp" alt="" width="120" height="113">
         <span data-i18n="log.start">Headache started</span>
@@ -170,12 +170,14 @@
       </div>
 
       <!-- 資料來源：各來源的同步狀態與時間 -->
-      <div id="sources-card" class="card">
-        <div class="card-head">
-          <h2 class="card-title"><span data-icon="cloud"></span><span data-i18n="src.title"></span></h2>
-          <button type="button" id="btn-refresh" class="btn ghost small btn-with-icon" hidden><span data-icon="refresh"></span><span data-i18n="src.refresh"></span></button>
+      <div id="sources-card" class="card set-list">
+        <div class="set-row">
+          <div class="set-text">
+            <h2 class="card-title"><span data-icon="cloud"></span><span data-i18n="src.title"></span></h2>
+          </div>
+          <button type="button" id="btn-refresh" class="btn ghost small btn-with-icon" hidden></button>
+          <ul id="sources-list" class="sources-list"></ul>
         </div>
-        <ul id="sources-list" class="sources-list"></ul>
       </div>
 
       <!-- 偏好 -->

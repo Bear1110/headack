@@ -110,6 +110,12 @@ export function markRead() {
   readAt = Date.now();
 }
 
+// 讀取失敗：保留上次的資料，標示失敗（下次成功讀取或清除時解除）
+export function markFailed() {
+  markRead();
+  meta = { ...meta, error: true };
+}
+
 // 下次同步一定重讀（手動重新整理）
 export function markStale() {
   readAt = 0;
@@ -134,7 +140,7 @@ export function summary() {
     if (d.date > newest) newest = d.date;
     if (d.updated && d.updated > sourceUpdated) sourceUpdated = d.updated;
   }
-  return { lastOk: meta.lastOk ?? null, tabFound: meta.tabFound, days: cache.size, newest, sourceUpdated };
+  return { lastOk: meta.lastOk ?? null, tabFound: meta.tabFound, error: !!meta.error, days: cache.size, newest, sourceUpdated };
 }
 
 export function dayData(date) {

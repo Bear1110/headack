@@ -321,7 +321,7 @@ export function createStatsView(root, { t, getLang, getRecords, onAiAnalysis, em
 
     // 完全沒有紀錄時由呼叫端說明原因（還沒登入、讀取中、讀不到、真的 0 筆）
     const body = !a.attacks
-      ? `<p class="muted empty-state">${esc(!all.length && emptyText ? emptyText() : t('st.noData'))}</p>`
+      ? `<p class="muted empty-state">${esc(emptyText ? emptyText('st.noData') : t('st.noData'))}</p>`
       : state.tab === 'doctor' ? doctorHtml(a, filtersText) : selfHtml(a, hasPrev ? prev : null);
 
     root.innerHTML = `${filtersHtml(all, range)}<div class="stats-body" data-tab="${state.tab}">${body}</div>`;
