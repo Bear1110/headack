@@ -240,7 +240,7 @@ export default {
   'undo.deleted': '已刪除這筆紀錄',
   'undo.ended': '已記錄結束時間',
   'undo.misTap': '誤按了？刪除這筆',
-  'update.available': '有新版本可用。',
+  'update.available': '網站有新版本。',
   'update.reload': '重新整理',
   'home.since': '距離上次頭痛 {n} 天',
   'home.today': '今天有頭痛紀錄',

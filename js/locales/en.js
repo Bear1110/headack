@@ -240,7 +240,7 @@ export default {
   'undo.deleted': 'Entry deleted',
   'undo.ended': 'End time saved',
   'undo.misTap': 'Tapped by mistake? Delete this',
-  'update.available': 'A new version is available.',
+  'update.available': 'A new version of the site is available.',
   'update.reload': 'Reload',
   'home.since': { one: '{n} day since your last headache', other: '{n} days since your last headache' },
   'home.today': 'Headache logged today',

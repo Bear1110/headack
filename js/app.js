@@ -603,6 +603,8 @@ function confirmImport(e) {
 
 // ---------- 畫面 ----------
 
+let updateReady = false; // 網站有新版本，但使用者正在填東西（update.js）：提醒條放「重新整理」
+
 function renderSync() {
   const demo = store.isDemo();
   $('#demo-banner').hidden = !demo;
@@ -610,7 +612,8 @@ function renderSync() {
     $('#sync-status').textContent = '';
     $('#btn-signin').hidden = true;
     $('#btn-sync').hidden = true;
-    $('#banner').hidden = true;
+    $('#banner').hidden = !updateReady;
+    if (updateReady) drawUpdateBanner($('#banner'));
     return;
   }
   const hasToken = auth.hasValidToken();
@@ -662,12 +665,19 @@ function renderSync() {
   if (hasToken) expiryTimer = setTimeout(renderSync, auth.msUntilExpiry() + 1000);
   $('#btn-sync').hidden = !hasToken || !pending || syncState === 'syncing';
 
+  if (updateReady) return drawUpdateBanner(banner); // 一次一則：新版本最優先
   let msg = '';
   if (!email && !(document.body.dataset.view === 'log' && needsBackup())) msg = t('auth.localOnly');
   else if (syncState === 'error') msg = t('sync.failed');
   else if (syncState === 'offline') msg = t('sync.offline');
   banner.textContent = msg;
   banner.hidden = !msg;
+}
+
+function drawUpdateBanner(banner) {
+  banner.innerHTML = `<span>${escapeHtml(t('update.available'))}</span><button type="button" class="btn small" id="btn-update-reload">${escapeHtml(t('update.reload'))}</button>`;
+  banner.querySelector('#btn-update-reload').addEventListener('click', () => location.reload());
+  banner.hidden = false;
 }
 
 function renderOngoing() {
@@ -1338,7 +1348,7 @@ async function init() {
   $('#lang-select').value = getLang();
   refreshLanguage();
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch((e) => console.warn('SW', e));
-  watchForUpdate(() => toast(t('update.available'), 30000, { label: t('update.reload'), icon: 'refresh', run: () => location.reload() }));
+  watchForUpdate({ ask: () => { updateReady = true; renderSync(); } }); // store.js 每次都直接寫 localStorage：不用先存
   try {
     await auth.initAuth();
     authReady = true;

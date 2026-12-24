@@ -240,7 +240,7 @@ export default {
   'undo.deleted': '已删除这条记录',
   'undo.ended': '已记录结束时间',
   'undo.misTap': '误按了？删除这条',
-  'update.available': '有新版本可用。',
+  'update.available': '网站有新版本。',
   'update.reload': '刷新',
   'home.since': '距离上次头痛 {n} 天',
   'home.today': '今天有头痛记录',
