@@ -25,6 +25,9 @@ export function localDate(d) {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
 }
 
+// 開始時間 00:00 代表只知道日期（匯入的舊紀錄常是這樣）
+export const hasTime = (iso) => iso.length >= 16 && iso.slice(11, 16) !== '00:00';
+
 export function addDays(day, n) {
   const d = new Date(`${day}T00:00`);
   d.setDate(d.getDate() + n);

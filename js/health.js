@@ -4,7 +4,8 @@
 //
 // 每一列是一天；睡眠欄位是「這天早上起床」的那一覺（日期 = 起床那天）。
 
-import { localDate } from './stats.js';
+import { addDays, hasTime } from './stats.js';
+import { clockLabel } from './i18n.js';
 
 export const DAILY_SHEET = 'health_daily';
 
@@ -32,7 +33,7 @@ const COLUMNS = {
   '睡眠效率_%': 'sleep_eff',
 };
 
-const TEXT_FIELDS = new Set(['date', 'bedtime', 'waketime']);
+const TIME_FIELDS = new Set(['bedtime', 'waketime']);
 
 export function getPref() {
   try { return localStorage.getItem(PREF_KEY) === 'on'; } catch { return false; }
@@ -49,6 +50,7 @@ export function setPref(on) {
 // 關閉、登出或換帳號時丟掉本機暫存
 export function clearDays() {
   cache = new Map();
+  readAt = 0;
   try { localStorage.removeItem(CACHE_KEY); } catch { /* ignore */ }
 }
 
@@ -67,7 +69,7 @@ function toNumber(v) {
 
 // 整張分頁（含標題列）→ Map<'YYYY-MM-DD', 一天的資料>。缺的欄位就是沒有，不報錯。
 export function parseDaily(rows) {
-  const [header = [], ...body] = rows ?? [];
+  const [header = [], ...body] = rows;
   const fields = header.map((h) => COLUMNS[String(h).trim()] ?? null);
   const days = new Map();
   for (const row of body) {
@@ -75,7 +77,7 @@ export function parseDaily(rows) {
     fields.forEach((f, i) => {
       if (!f) return;
       if (f === 'date') day.date = String(row[i] ?? '').trim().slice(0, 10);
-      else if (TEXT_FIELDS.has(f)) day[f] = toIso(row[i] ?? '');
+      else if (TIME_FIELDS.has(f)) day[f] = toIso(row[i] ?? '');
       else day[f] = toNumber(row[i]);
     });
     if (/^\d{4}-\d{2}-\d{2}$/.test(day.date ?? '')) days.set(day.date, day);
@@ -88,9 +90,21 @@ function readCache() {
 }
 
 let cache = getPref() ? readCache() : new Map();
+let readAt = 0; // 上次從試算表讀取的時間（本次開啟頁面）；0 = 還沒讀過
+
+// 距離上次讀取超過 ms 才需要再讀
+export function isStale(ms) {
+  return Date.now() - readAt >= ms;
+}
+
+// 讀取失敗時也記一下，避免每次同步都重試
+export function markRead() {
+  readAt = Date.now();
+}
 
 export function setDays(days) {
   cache = days;
+  markRead();
   try { localStorage.setItem(CACHE_KEY, JSON.stringify([...days])); } catch { /* 空間不足 */ }
 }
 
@@ -104,18 +118,16 @@ export function sleepBefore(start, days = cache) {
   if (!start) return null;
   const date = start.slice(0, 10);
   const today = days.get(date);
-  const timeKnown = start.slice(11, 16) !== '00:00';
-  if (today?.sleep_h != null && (!timeKnown || !today.bedtime || today.bedtime <= start)) return today;
-  const d = new Date(`${date}T00:00`);
-  d.setDate(d.getDate() - 1);
-  const prev = days.get(localDate(d));
+  if (today?.sleep_h != null && (!hasTime(start) || !today.bedtime || today.bedtime <= start)) return today;
+  const prev = days.get(addDays(date, -1));
   return prev?.sleep_h != null ? prev : null;
 }
 
 // ---------- 顯示文字 ----------
 
-const fmt = (n, digits = 1) => (n == null ? '' : String(Math.round(n * 10 ** digits) / 10 ** digits));
-const clock = (iso) => iso.slice(11, 16);
+const fmt = (n, digits = 1) => String(Math.round(n * 10 ** digits) / 10 ** digits);
+const clock = (iso) => clockLabel(new Date(iso));
+const paren = (t, parts) => (parts.length ? t('health.paren', { x: parts.join(' · ') }) : '');
 
 // 睡眠一行：「睡眠 7 小時（深睡 1.2 · REM 1.5 · 效率 90%）00:30–08:00」
 export function sleepText(t, d) {
@@ -126,7 +138,7 @@ export function sleepText(t, d) {
     d.sleep_eff != null ? t('health.eff', { p: fmt(d.sleep_eff, 0) }) : '',
   ].filter(Boolean);
   const range = d.bedtime && d.waketime ? ` ${clock(d.bedtime)}–${clock(d.waketime)}` : '';
-  return `${t('health.sleep', { h: fmt(d.sleep_h) })}${parts.length ? t('health.paren', { x: parts.join(' · ') }) : ''}${range}`;
+  return `${t('health.sleep', { h: fmt(d.sleep_h) })}${paren(t, parts)}${range}`;
 }
 
 // 活動一行：步數、運動總時間與各類運動
@@ -141,7 +153,7 @@ export function activityText(t, d, lang) {
     .map(([k, min, km]) => t(`health.sport.${k}`, { m: fmt(min, 0) }) + (km > 0 ? ` ${fmt(km)} km` : ''));
   return [
     d.steps != null ? t('health.steps', { n: Math.round(d.steps).toLocaleString(lang) }) : '',
-    d.exercise_min > 0 ? t('health.exercise', { m: fmt(d.exercise_min, 0) }) + (sports.length ? t('health.paren', { x: sports.join(' · ') }) : '') : '',
+    d.exercise_min > 0 ? t('health.exercise', { m: fmt(d.exercise_min, 0) }) + paren(t, sports) : '',
   ].filter(Boolean).join(' · ');
 }
 

@@ -136,7 +136,7 @@ function signIn({ quiet = false } = {}) {
           // TODO（待討論）：前一個帳號尚未同步的修改目前會送到新帳號。
           sheet = null;
           store.setCachedSheetId(null);
-          resetHealth();
+          health.clearDays();
         }
         auth.setEmail(email);
       } catch (e) {
@@ -186,7 +186,7 @@ function disarmAutoReconnect() {
 function signOut() {
   auth.signOut();
   store.clearLocal();
-  resetHealth();
+  health.clearDays();
   sheet = null;
   render();
 }
@@ -272,33 +272,25 @@ function weatherSummary(r) {
 
 const healthOn = () => health.getPref() && !store.isDemo();
 const HEALTH_REFRESH_MS = 10 * 60 * 1000; // 分頁一天只由外部工具寫入幾次，不必每次存檔都重讀
-let healthReadAt = 0;
 
 // 讀取失敗不影響頭痛紀錄的同步，留著上次的資料
-async function syncHealth(token, { force = false } = {}) {
-  if (!healthOn() || !sheet || (!force && Date.now() - healthReadAt < HEALTH_REFRESH_MS)) return;
+async function syncHealth(token) {
+  if (!healthOn() || !sheet || !health.isStale(HEALTH_REFRESH_MS)) return;
   try {
     const rows = await sheet.readTab(token, health.DAILY_SHEET);
-    if (!healthOn()) return; // 讀取期間被關掉了：不要再存回本機
-    health.setDays(health.parseDaily(rows ?? []));
-    healthReadAt = Date.now();
+    if (healthOn()) health.setDays(health.parseDaily(rows)); // 讀取期間被關掉了就不要再存回本機
   } catch (e) {
+    health.markRead();
     console.warn('health read failed', e);
   }
 }
 
-// 登出或換帳號：丟掉前一個帳號的健康數據，下次同步立刻重讀
-function resetHealth() {
-  health.clearDays();
-  healthReadAt = 0;
-}
-
 async function setHealth(on) {
   health.setPref(on);
-  healthReadAt = 0;
+  health.clearDays(); // 開啟時也從頭讀
   render();
   if (on && auth.getToken()) {
-    await syncHealth(auth.getToken(), { force: true });
+    await syncHealth(auth.getToken());
     render();
   }
 }

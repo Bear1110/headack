@@ -213,11 +213,11 @@ export class Spreadsheet {
     return Object.values(this.titles).includes(title);
   }
 
-  // 讀取其他分頁的整張內容（唯讀）。先重新讀一次分頁清單：分頁可能是開啟網站之後才建立的。
-  // 沒有這個分頁時回傳 null。
+  // 讀取其他分頁的整張內容（唯讀）。找不到時重新讀一次分頁清單（分頁可能是開啟網站之後才建立的），
+  // 還是沒有就回傳空陣列。
   async readTab(token, title) {
-    this.titles = await getSheetTitles(token, this.id);
-    if (!this.hasTab(title)) return null;
+    if (!this.hasTab(title)) this.titles = await getSheetTitles(token, this.id);
+    if (!this.hasTab(title)) return [];
     const data = await api(token, `${SHEETS}/${this.id}/values/${encodeURIComponent(quoteTitle(title))}?valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=FORMATTED_STRING`);
     return data.values ?? [];
   }
