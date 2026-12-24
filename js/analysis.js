@@ -77,9 +77,13 @@ export function filterRecords(records, { types = [], meds = 'all' }) {
 
 // ---------- 主要分析 ----------
 
-export function analyze(records, { from, to }) {
+// trackedFrom：開始記錄的那一天（全部紀錄裡最早的一天）。在那之前「沒有資料」，不能算成 0：
+// 那些月份的天數是 null，每月平均也只用有資料的天數（coveredDays）來算。
+export function analyze(records, { from, to, trackedFrom = from }) {
   const inRange = (day) => day >= from && day <= to;
   const rangeDays = daysBetween(from, to);
+  const coveredFrom = trackedFrom > from ? trackedFrom : from;
+  const coveredDays = coveredFrom > to ? 0 : daysBetween(coveredFrom, to);
   const attacks = records.filter((r) => inRange(dayOf(r.start))).sort((a, b) => a.start.localeCompare(b.start));
   const N = attacks.length;
 
@@ -103,17 +107,19 @@ export function analyze(records, { from, to }) {
   for (let d = new Date(`${from.slice(0, 7)}-01T00:00`); localDate(d) <= to; d.setMonth(d.getMonth() + 1)) {
     const ym = localDate(d).slice(0, 7);
     const last = localDate(new Date(d.getFullYear(), d.getMonth() + 1, 0));
-    const mFrom = from > `${ym}-01` ? from : `${ym}-01`;
+    const mFrom = [from, coveredFrom, `${ym}-01`].reduce((a, b) => (a > b ? a : b));
     const mTo = to < last ? to : last;
     const inMonth = (day) => day.startsWith(ym);
+    const noData = mFrom > mTo; // 整個月都在開始記錄之前
     const byCat = {};
     for (const [cat, set] of Object.entries(medDaysByCat)) byCat[cat] = [...set].filter(inMonth).length;
     months.push({
       ym,
-      days: daysBetween(mFrom, mTo),
-      partial: mFrom !== `${ym}-01` || mTo !== last,
-      headacheDays: [...headacheDays].filter(inMonth).length,
-      medDays: [...medDays].filter(inMonth).length,
+      noData,
+      days: noData ? 0 : daysBetween(mFrom, mTo),
+      partial: !noData && (mFrom !== `${ym}-01` || mTo !== last),
+      headacheDays: noData ? null : [...headacheDays].filter(inMonth).length,
+      medDays: noData ? null : [...medDays].filter(inMonth).length,
       medDaysByCat: byCat,
       attacks: attacks.filter((r) => inMonth(dayOf(r.start))).length,
     });
@@ -233,10 +239,10 @@ export function analyze(records, { from, to }) {
   };
 
   return {
-    from, to, rangeDays, attacks: N,
+    from, to, rangeDays, coveredFrom, coveredDays, attacks: N,
     headacheDays: headacheDays.size,
     medDays: medDays.size,
-    perMonth: (n) => (n / rangeDays) * DAYS_PER_MONTH,
+    perMonth: (n) => (coveredDays ? (n / coveredDays) * DAYS_PER_MONTH : null),
     months, moh,
     chronicMonths: months.filter((m) => !m.partial && m.headacheDays >= 15).length,
     intensity: { n: intensities.length, median: median(intensities), mean: intensities.length ? intensities.reduce((a, b) => a + b, 0) / intensities.length : null, dist: intensityDist },

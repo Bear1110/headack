@@ -2,7 +2,7 @@
 // Google 的 API 與登入請求一律不經快取。
 // 採「網路優先」，一般部署會自動拿到新版；SHELL 清單有增減時請把 VERSION 加一。
 
-const VERSION = 'v26'; // 網站版本見 js/version.js
+const VERSION = 'v27'; // 網站版本見 js/version.js
 const CACHE = `headache-log-${VERSION}`;
 const SHELL = [
   './',
@@ -31,6 +31,8 @@ const SHELL = [
   'js/demo.js',
   'js/weather.js',
   'js/health.js',
+  'js/freshness.js',
+  'js/listfilter.js',
   'js/schema.js',
   'js/sheets.js',
   'js/stats.js',

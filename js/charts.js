@@ -41,7 +41,8 @@ function barPath(x, y, w, h, r = 4) {
  * @param {(v:number)=>string} [o.fmt]
  * @param {string} o.title          給無障礙用的圖表說明
  */
-export function columnChart({ labels, series, width, height = 200, ref, showLabel, axisLabel, fmt = String, title }) {
+// 值是 null 代表「沒有資料」（例如開始記錄之前的月份）：不畫長條，提示寫 noDataLabel，和 0 分開
+export function columnChart({ labels, series, width, height = 200, ref, showLabel, axisLabel, fmt = String, title, noDataLabel = '—' }) {
   const pad = { top: 16, right: 8, bottom: 26, left: 30 };
   const W = Math.max(240, width);
   const H = height;
@@ -66,14 +67,15 @@ export function columnChart({ labels, series, width, height = 200, ref, showLabe
   const bars = labels.map((label, i) => {
     const x0 = pad.left + band * i + (band - groupW) / 2;
     return series.map((s, k) => {
-      const v = s.values[i] ?? 0;
+      const v = s.values[i];
       const x = x0 + k * (barW + 2);
-      const tip = series.length > 1 ? `${label}｜${s.name}: ${fmt(v)}` : `${label}: ${fmt(v)}`;
+      const shown = v == null ? noDataLabel : fmt(v);
+      const tip = series.length > 1 ? `${label}｜${s.name}: ${shown}` : `${label}: ${shown}`;
       // 熱區比長條大：整個類別寬度、整個繪圖高度
       return `
         <g class="bar ${s.cls}" tabindex="0" data-tip="${esc(tip)}" aria-label="${esc(tip)}">
           <rect class="hit" x="${pad.left + band * i + (band / series.length) * k}" y="${pad.top}" width="${band / series.length}" height="${plotH}"/>
-          <path d="${barPath(x, y(v), barW, pad.top + plotH - y(v))}"/>
+          ${v == null ? `<line class="no-data" x1="${x}" x2="${x + barW}" y1="${pad.top + plotH - 1}" y2="${pad.top + plotH - 1}"/>` : `<path d="${barPath(x, y(v), barW, pad.top + plotH - y(v))}"/>`}
         </g>`;
     }).join('');
   }).join('');

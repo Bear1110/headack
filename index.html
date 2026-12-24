@@ -99,7 +99,10 @@
         <small data-i18n="log.startHint"></small>
       </button>
       <div id="ongoing" class="ongoing-list"></div>
-      <p id="home-summary" class="home-summary" hidden></p>
+      <!-- 新手三步驟（做完或略過就收起） -->
+      <section id="onboarding" class="card onboarding" hidden aria-labelledby="onboard-title"></section>
+      <!-- 本月摘要：每張卡點了看細節 -->
+      <div id="home-summary" class="summary-cards" hidden></div>
       <!-- 有紀錄但還沒登入：明確說明後果，並提供登入備份 -->
       <div id="backup-card" class="card backup-card" hidden>
         <h2 class="card-title"><span data-icon="cloudOff"></span><span data-i18n="backup.title"></span></h2>
@@ -122,8 +125,8 @@
     <!-- 列表 -->
     <section id="view-list" class="view">
       <h2 class="view-title" data-i18n="nav.list"></h2>
-      <div id="list-filters" class="chips list-filters"></div>
-      <ul id="record-list" class="record-list"></ul>
+      <div id="list-filters" class="list-filters"></div>
+      <div id="record-list"></div>
     </section>
 
     <!-- 日曆：最近 3 / 6 個月 -->
@@ -157,7 +160,8 @@
 
     <!-- 設定 -->
     <section id="view-settings" class="view">
-      <!-- 帳號與同步 -->
+      <!-- 資料來源：帳號、同步狀態、天氣、健康數據 -->
+      <h3 class="settings-group" data-i18n="settings.groupSources"></h3>
       <div class="card set-list">
         <div class="set-row">
           <div class="set-text">
@@ -169,7 +173,6 @@
         </div>
       </div>
 
-      <!-- 資料來源：各來源的同步狀態與時間 -->
       <div id="sources-card" class="card set-list">
         <div class="set-row">
           <div class="set-text">
@@ -180,27 +183,6 @@
         </div>
       </div>
 
-      <!-- 偏好 -->
-      <h3 class="settings-group" data-i18n="settings.groupPrefs"></h3>
-      <div class="card set-list">
-        <div class="set-row">
-          <div class="set-text">
-            <h2 class="card-title"><span data-icon="language"></span><span data-i18n="settings.language"></span></h2>
-            <p class="muted small" data-i18n="settings.languageHelp"></p>
-          </div>
-          <select id="lang-select" data-i18n-attr="aria-label:settings.language"></select>
-        </div>
-        <div class="set-row">
-          <div class="set-text">
-            <h2 class="card-title"><span data-icon="theme"></span><span data-i18n="settings.theme"></span></h2>
-          </div>
-          <div class="seg theme-seg" role="radiogroup" data-i18n-attr="aria-label:settings.theme">
-            <button type="button" role="radio" data-theme-choice="system" data-i18n="settings.themeSystem"></button>
-            <button type="button" role="radio" data-theme-choice="light" data-i18n="settings.themeLight"></button>
-            <button type="button" role="radio" data-theme-choice="dark" data-i18n="settings.themeDark"></button>
-          </div>
-        </div>
-      </div>
       <div class="card">
         <h2 class="card-title"><span data-icon="weather"></span><span data-i18n="weather.title"></span></h2>
         <p class="small" data-i18n="weather.why"></p>
@@ -221,16 +203,9 @@
         <p class="muted small"><span data-i18n="health.readOnly"></span> <a href="https://github.com/Bear1110/headack/blob/main/docs/health-data.md" target="_blank" rel="noopener" data-i18n="health.formatLink"></a></p>
       </div>
 
-      <!-- 資料 -->
-      <h3 class="settings-group" data-i18n="settings.groupData"></h3>
+      <!-- 內容管理：匯入、示範資料 -->
+      <h3 class="settings-group" data-i18n="settings.groupContent"></h3>
       <div class="card set-list">
-        <div class="set-row">
-          <div class="set-text">
-            <h2 class="card-title"><span data-icon="exportIcon"></span><span data-i18n="export.title"></span></h2>
-            <p class="muted small" data-i18n="export.desc"></p>
-          </div>
-          <button id="btn-export" class="btn ghost small" data-i18n="export.button"></button>
-        </div>
         <div class="set-row">
           <div class="set-text">
             <h2 class="card-title"><span data-icon="importIcon"></span><span data-i18n="import.title"></span></h2>
@@ -238,11 +213,6 @@
           </div>
           <button id="btn-import" class="btn ghost small" data-i18n="import.button"></button>
         </div>
-      </div>
-
-      <!-- 其他 -->
-      <h3 class="settings-group" data-i18n="settings.groupMore"></h3>
-      <div class="card set-list">
         <div class="set-row">
           <div class="set-text">
             <h2 class="card-title"><span data-icon="demo"></span><span data-i18n="demo.title"></span></h2>
@@ -250,6 +220,33 @@
           </div>
           <button type="button" id="btn-demo" class="btn ghost small"></button>
         </div>
+      </div>
+
+      <!-- 這台裝置：只存在這台裝置、不寫進試算表 -->
+      <h3 class="settings-group" data-i18n="settings.groupDevice"></h3>
+      <div class="card set-list">
+        <div class="set-row">
+          <div class="set-text">
+            <h2 class="card-title"><span data-icon="language"></span><span data-i18n="settings.language"></span></h2>
+            <p class="muted small" data-i18n="settings.languageHelp"></p>
+          </div>
+          <select id="lang-select" data-i18n-attr="aria-label:settings.language"></select>
+        </div>
+        <div class="set-row">
+          <div class="set-text">
+            <h2 class="card-title"><span data-icon="theme"></span><span data-i18n="settings.theme"></span></h2>
+          </div>
+          <div class="seg theme-seg" role="radiogroup" data-i18n-attr="aria-label:settings.theme">
+            <button type="button" role="radio" data-theme-choice="system" data-i18n="settings.themeSystem"></button>
+            <button type="button" role="radio" data-theme-choice="light" data-i18n="settings.themeLight"></button>
+            <button type="button" role="radio" data-theme-choice="dark" data-i18n="settings.themeDark"></button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 關於 -->
+      <h3 class="settings-group" data-i18n="settings.groupMore"></h3>
+      <div class="card set-list">
         <div class="set-row">
           <div class="set-text">
             <h2 class="card-title"><span data-icon="share"></span><span data-i18n="share.title"></span></h2>
@@ -266,6 +263,17 @@
         </div>
       </div>
 
+      <!-- 備份與危險區：高風險操作放最下面 -->
+      <h3 class="settings-group" data-i18n="settings.groupBackup"></h3>
+      <div class="card set-list">
+        <div class="set-row">
+          <div class="set-text">
+            <h2 class="card-title"><span data-icon="exportIcon"></span><span data-i18n="export.title"></span></h2>
+            <p class="muted small" data-i18n="export.desc"></p>
+          </div>
+          <button id="btn-export" class="btn ghost small" data-i18n="export.button"></button>
+        </div>
+      </div>
       <div class="card set-list danger-zone">
         <div class="set-row">
           <div class="set-text">

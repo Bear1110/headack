@@ -23,7 +23,7 @@ export function createStatsView(root, { t, getLang, getRecords, onAiAnalysis, em
   const save = () => { try { localStorage.setItem(STATE_KEY, JSON.stringify(state)); } catch { /* ignore */ } };
 
   const lang = () => getLang();
-  const fmt1 = (v) => (Math.round(v * 10) / 10).toLocaleString(lang());
+  const fmt1 = (v) => (v == null ? '—' : (Math.round(v * 10) / 10).toLocaleString(lang()));
   const pct = (n, total) => (total ? `${Math.round((n / total) * 100)}%` : '—');
   const nOf = (n, total) => `${pct(n, total)}（${t('st.nOf', { n, total })}）`;
   const dateText = (day) => new Date(`${day}T00:00`).toLocaleDateString(lang(), { year: 'numeric', month: 'numeric', day: 'numeric' });
@@ -97,12 +97,14 @@ export function createStatsView(root, { t, getLang, getRecords, onAiAnalysis, em
     const series = [{ name: t('st.seriesHeadache'), values: a.months.map((m) => m.headacheDays), cls: 's1' }];
     if (withMeds) series.push({ name: t('st.seriesMeds'), values: a.months.map((m) => m.medDays), cls: 's2' });
     const head = [t('st.colMonth'), ...series.map((s) => s.name)];
-    const rows = a.months.map((m, i) => [labels[i] + (m.partial ? '*' : ''), ...series.map((s) => s.values[i])]);
+    const noData = t('st.noDataMonth');
+    const rows = a.months.map((m, i) => [labels[i] + (m.partial ? '*' : ''), ...series.map((s) => s.values[i] ?? noData)]);
     // 超過兩年：X 軸只在每年 1 月標年份（完整月份仍在提示與表格中）
     const long = a.months.length > 24;
     const axis = long ? { showLabel: (i) => a.months[i].ym.endsWith('-01') || i === 0, axisLabel: (i) => a.months[i].ym.slice(0, 4) } : {};
-    return chart({ labels, series, ref, ...axis, title: series.map((s) => s.name).join(' / ') })
+    return chart({ labels, series, ref, ...axis, noDataLabel: noData, title: series.map((s) => s.name).join(' / ') })
       + (a.months.some((m) => m.partial) ? `<p class="muted small">${esc(t('st.partialNote'))}</p>` : '')
+      + (a.months.some((m) => m.noData) ? `<p class="muted small">${esc(t('st.noDataNote', { d: dateText(a.coveredFrom) }))}</p>` : '')
       + tableView(t('st.table'), head, rows);
   }
 
@@ -142,7 +144,7 @@ export function createStatsView(root, { t, getLang, getRecords, onAiAnalysis, em
   }
 
   function deltaHtml(cur, prev) {
-    if (prev == null) return '';
+    if (prev == null || cur == null) return '';
     const d = Math.round((cur - prev) * 10) / 10;
     if (!d) return `<div class="tile-delta">${esc(t('st.same'))}</div>`;
     // 頭痛、用藥天數減少是好事
@@ -237,7 +239,7 @@ export function createStatsView(root, { t, getLang, getRecords, onAiAnalysis, em
     // 每月急性用藥天數（依類別），達門檻標 ⚠
     const cats = MED_CATS.filter((c) => a.months.some((m) => m.medDaysByCat[c]));
     // 超過 12 個月時只列有用藥的月份，避免表格過長
-    const listMonths = a.months.length > 12 ? a.months.filter((m) => m.medDays > 0) : a.months;
+    const listMonths = a.months.filter((m) => !m.noData && (a.months.length <= 12 || m.medDays > 0));
     const medRows = listMonths.map((m) => {
       const cells = cats.map((c) => {
         const n = m.medDaysByCat[c] ?? 0;
@@ -310,10 +312,12 @@ export function createStatsView(root, { t, getLang, getRecords, onAiAnalysis, em
     const all = getRecords();
     const range = resolveRange(state, all);
     const records = filterRecords(all, state);
-    const a = analyze(records, range);
+    // 開始記錄的那天（看全部紀錄，不受篩選影響）：之前的日子是「沒有資料」，不是 0
+    const trackedFrom = all.reduce((min, r) => (r.start && r.start.slice(0, 10) < min ? r.start.slice(0, 10) : min), range.to);
+    const a = analyze(records, { ...range, trackedFrom });
     const prevRange = state.range === 'all' ? null : previousRange(range);
-    const prev = prevRange ? analyze(records, prevRange) : null;
-    const hasPrev = prev && prev.attacks > 0;
+    const prev = prevRange ? analyze(records, { ...prevRange, trackedFrom }) : null;
+    const hasPrev = prev && prev.coveredDays > 0 && prev.attacks > 0;
 
     const typeText = state.types.length ? state.types.map((x) => t(`opt.type.${x}`)).join(t('list.separator')) : t('st.allTypes');
     const medText = ['all', 'with', 'without'].includes(state.meds) ? t(`st.meds_${state.meds}`) : t(`med.${state.meds}`);
@@ -323,8 +327,12 @@ export function createStatsView(root, { t, getLang, getRecords, onAiAnalysis, em
     const body = !a.attacks
       ? `<p class="muted empty-state">${esc(emptyText ? emptyText('st.noData') : t('st.noData'))}</p>`
       : state.tab === 'doctor' ? doctorHtml(a, filtersText) : selfHtml(a, hasPrev ? prev : null);
+    // 資料涵蓋範圍與計算口徑：開始記錄之前的日子不算進平均
+    const coverage = a.attacks ? `<p class="muted small coverage">${esc(t(a.coveredFrom > a.from ? 'st.coveragePartial' : 'st.coverage', {
+      from: dateText(a.coveredFrom), to: dateText(a.to), n: a.coveredDays, first: dateText(trackedFrom),
+    }))} ${esc(t('st.definitions'))}</p>` : '';
 
-    root.innerHTML = `${filtersHtml(all, range)}<div class="stats-body" data-tab="${state.tab}">${body}</div>`;
+    root.innerHTML = `${filtersHtml(all, range)}${coverage}<div class="stats-body" data-tab="${state.tab}">${body}</div>`;
     drawCharts();
     applyProportions(root);
   }

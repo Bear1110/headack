@@ -10,10 +10,10 @@
 // 網站根目錄預設是這個 repo；拿舊版的 git worktree 當根目錄就能拍改版前的畫面。
 // 有任何頁面左右捲動或觸控目標太小時，結束代碼為 1。
 
-import { spawn } from 'node:child_process';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
+import { fixtureRecords, fixtureHealth, startServer, seedScript } from './fixture.mjs';
 
 const repo = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const out = path.resolve(process.argv[2] ?? 'shots');
@@ -24,48 +24,7 @@ const WIDTHS = [360, 390, 768, 1440];
 const VIEWS = ['log', 'list', 'calendar', 'stats', 'settings'];
 const MIN_TAP = 44;
 
-// ---------- 假資料 ----------
-
-const { buildDemoRecords } = await import(pathToFileURL(path.join(root, 'js/demo.js')).href);
-const { localDate } = await import(pathToFileURL(path.join(root, 'js/stats.js')).href);
-const pad = (n) => String(n).padStart(2, '0');
-const iso = (d) => `${localDate(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-
-function fixtureRecords() {
-  const records = buildDemoRecords().map((r) => ({ ...r, id: `fx-${r.id}` }));
-  // 一筆進行中（兩小時前開始）、一筆缺結束時間的舊紀錄
-  const started = new Date(Date.now() - 2 * 3600 * 1000);
-  records.push({
-    id: 'fx-ongoing', start: iso(started), end: '', intensity: 6, type: 'migraine', locations: [], pain_quality: [], aura: [],
-    symptoms: [], meds: [], med_effect: '', triggers: [], notes: '', created_at: started.toISOString(), updated_at: started.toISOString(),
-  });
-  return records;
-}
-
-// 合成的健康數據：最近 40 天，睡眠 5–8 小時
-function fixtureHealth() {
-  const days = [];
-  for (let i = 40; i >= 1; i--) {
-    const d = new Date();
-    d.setDate(d.getDate() - i);
-    const date = localDate(d);
-    const sleep = 5 + ((i * 37) % 30) / 10;
-    days.push([date, {
-      date, steps: 6000 + ((i * 911) % 9000), rhr: 58 + (i % 5), hrv: 30 + (i % 12), exercise_min: (i % 3) * 30,
-      walk_min: (i % 3) * 30, run_min: 0, bike_min: 0, strength_min: 0,
-      bedtime: `${date}T01:${pad(i % 60)}`, waketime: `${date}T0${Math.min(9, 6 + Math.round(sleep / 3))}:15`,
-      sleep_h: sleep, deep_h: 1.1, rem_h: 1.4, sleep_eff: 92, updated: `${localDate(new Date())} 08:00`,
-    }]);
-  }
-  return days;
-}
-
-// ---------- 靜態伺服器 ----------
-
-const port = 8800 + Math.floor(Math.random() * 100);
-const server = spawn('python3', ['-m', 'http.server', String(port), '--bind', '127.0.0.1'], { cwd: root, stdio: 'ignore' });
-await new Promise((r) => setTimeout(r, 800));
-const base = `http://127.0.0.1:${port}`;
+const { base, stop } = await startServer(root);
 
 // ---------- 量測 ----------
 
@@ -97,8 +56,8 @@ function measure(minTap) {
 
 await mkdir(out, { recursive: true });
 const browser = await chromium.launch();
-const records = fixtureRecords();
-const health = fixtureHealth();
+const records = await fixtureRecords(root);
+const health = await fixtureHealth(root);
 const report = [];
 let problems = 0;
 
@@ -113,16 +72,7 @@ for (const width of WIDTHS) {
     locale: 'zh-TW',
     serviceWorkers: 'block',
   });
-  await context.addInitScript(([recs, days]) => {
-    if (sessionStorage.getItem('fx')) return;
-    sessionStorage.setItem('fx', '1');
-    localStorage.setItem('hl.lang', 'zh-TW');
-    localStorage.setItem('hl.records', JSON.stringify(recs));
-    localStorage.setItem('hl.weather', 'on');
-    localStorage.setItem('hl.health', 'on');
-    localStorage.setItem('hl.healthDaily', JSON.stringify(days));
-    localStorage.setItem('hl.onboarding', 'done');
-  }, [records, health]);
+  await context.addInitScript(seedScript, { records, health, onboarding: 'done' });
   // Google 登入腳本擋掉：離線也能用，截圖時不需要
   await context.route('https://accounts.google.com/**', (r) => r.abort());
   await context.route('https://headack.goatcounter.com/**', (r) => r.abort());
@@ -153,7 +103,7 @@ for (const width of WIDTHS) {
 }
 
 await browser.close();
-server.kill();
+stop();
 await writeFile(path.join(out, 'report.json'), JSON.stringify(report, null, 2));
 for (const r of report) {
   if (r.errors) console.log(`${r.width}px page errors: ${r.errors.join(' | ')}`);
