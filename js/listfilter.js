@@ -34,7 +34,7 @@ export const LIST_SORTS = {
 };
 
 // { type, flags, sort }：類型單選、條件全部都要符合（AND）
-export function filterRecords(records, { type = '', flags = [], sort = 'new' } = {}) {
+export function listRecords(records, { type = '', flags = [], sort = 'new' } = {}) {
   return records
     .filter((r) => r.start && (!type || (r.type || 'unknown') === type) && flags.every((k) => LIST_FLAGS[k]?.(r)))
     .sort(LIST_SORTS[sort] ?? byNewest);

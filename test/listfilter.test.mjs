@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { filterRecords, needsDetails, isOngoing } from '../js/listfilter.js';
+import { listRecords as filterRecords, needsDetails, isOngoing } from '../js/listfilter.js';
 
 const NOW = new Date('2026-06-10T12:00').getTime();
 const rec = (id, start, extra = {}) => ({ id, start, end: '', intensity: null, meds: [], aura: [], med_effect: '', type: '', ...extra });

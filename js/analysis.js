@@ -47,10 +47,7 @@ export function resolveRange(state, records) {
     case '30d': return { from: addDays(today, -29), to: today };
     case '6m': return { from: back(6), to: today };
     case '1y': return { from: back(12), to: today };
-    case 'all': {
-      const first = records.reduce((min, r) => (r.start && dayOf(r.start) < min ? dayOf(r.start) : min), today);
-      return { from: first, to: today };
-    }
+    case 'all': return { from: firstDay(records, today), to: today };
     case 'custom':
       if (state.from && state.to && state.from <= state.to) return { from: state.from, to: state.to };
       return { from: back(3), to: today };
@@ -75,6 +72,11 @@ export function filterRecords(records, { types = [], meds = 'all' }) {
     if (meds !== 'all') return list.some((m) => m.code === meds);
     return true;
   });
+}
+
+// 最早一筆紀錄的那天（開始記錄日）；沒有紀錄時回傳 fallback
+export function firstDay(records, fallback) {
+  return records.reduce((min, r) => (r.start && dayOf(r.start) < min ? dayOf(r.start) : min), fallback);
 }
 
 // ---------- 主要分析 ----------

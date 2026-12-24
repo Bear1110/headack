@@ -232,7 +232,7 @@ body[data-view="settings"] #view-settings { display: flex; }
 .tag.type { color: var(--muted); }
 .list-month { list-style: none; margin: .75rem 0 .1rem; font-size: .85rem; font-weight: 700; color: var(--muted); }
 .list-month:first-child { margin-top: 0; }
-.list-filters { margin-bottom: .25rem; }
+.list-filters { margin-bottom: .25rem; display: flex; flex-direction: column; gap: .5rem; }
 .list-filters[hidden] { display: none; }
 .list-filters .chip-toggle:disabled { opacity: .5; }
 .list-filters .chip-toggle .icon { width: 14px; height: 14px; margin-inline-end: .2rem; vertical-align: -2px; color: var(--aura); }
@@ -278,7 +278,6 @@ body[data-view="settings"] #view-settings { display: flex; }
 @media (hover: hover) { .record:hover { border-color: var(--primary); } } /* 手機點過會留著 :hover，看起來像選到 */
 .record-main { min-width: 0; }
 .list-more { margin-top: .5rem; }
-.list-filters { display: flex; flex-direction: column; gap: .5rem; }
 .list-sort { display: flex; align-items: center; gap: .5rem; font-size: .9rem; color: var(--muted); }
 .list-sort span { white-space: nowrap; }
 .list-sort select { min-height: var(--tap); width: auto; max-width: 100%; }
@@ -697,14 +696,12 @@ dialog.confirm-dialog h2 { font-size: 1.1rem; }
 .summary-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; }
 .summary-cards[hidden] { display: none; }
 @media (min-width: 560px) { .summary-cards { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); } }
+/* 沿用統計頁的 .tile（外框、數字、小標），這裡只補「可以點」的部分 */
 .summary-card {
   appearance: none; font: inherit; color: var(--text); text-align: start; cursor: pointer;
   display: flex; flex-direction: column; gap: .15rem; min-height: var(--tap);
-  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: .75rem 1rem;
 }
 @media (hover: hover) { .summary-card:hover { border-color: var(--primary); } }
-.summary-label { font-size: .85rem; color: var(--muted); }
-.summary-value { font-size: 1.6rem; font-weight: 700; line-height: 1.2; font-variant-numeric: tabular-nums; }
 .summary-note { font-size: .8rem; color: var(--muted); display: inline-flex; gap: .25rem; align-items: center; }
 .summary-card[data-tone="warn"] { border-color: var(--warning-text); }
 .summary-card[data-tone="warn"] .summary-note { color: var(--warning-text); font-weight: 600; }

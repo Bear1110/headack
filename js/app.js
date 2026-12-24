@@ -1,11 +1,11 @@
-import { LIST_FLAGS, LIST_SORTS, filterRecords, needsDetails, isOngoing } from './listfilter.js';
+import { LIST_FLAGS, LIST_SORTS, listRecords, needsDetails, isOngoing } from './listfilter.js';
 import * as auth from './auth.js';
 import * as store from './store.js';
 import { openSpreadsheet, fetchEmail, ApiError } from './sheets.js';
 import { OPTIONS, MED_BY_CODE, newId, newDose } from './schema.js';
 import { createMedEditor, createIntensityPicker, intensityButtons, createHeadMap, medLabel, doseLabel, medDayLabel } from './widgets.js';
 import { t, getLang, setLang, initI18n, formatList, LANGS, dateLabel, clockLabel } from './i18n.js';
-import { localDate, daysCovered, monthStats, dayDiff, medDayOffset } from './stats.js';
+import { localDate, daysCovered, monthStats, dayDiff, medDayOffset, hasTime } from './stats.js';
 import { createStatsView } from './statsview.js';
 import { createQuickFlow } from './quickflow.js';
 import { applyIcons, icon } from './icons.js';
@@ -892,6 +892,7 @@ let listLimit = LIST_INITIAL;
 // 存在 sessionStorage：切到別頁、打開一筆再關掉、重新整理都還在；關掉分頁才重設
 const LIST_KEY = 'hl.list';
 // 讀回時只留認得的值：舊版／新版存的未知條件會讓清單永遠是空的，又沒有按鈕可以取消
+const viewScroll = {}; // 每個分頁各自的捲動位置（showView 用）
 const listFilter = (() => {
   let saved = {};
   try { saved = JSON.parse(sessionStorage.getItem(LIST_KEY) || '{}') ?? {}; } catch { /* ignore */ }
@@ -903,8 +904,10 @@ const listFilter = (() => {
 })();
 const saveListFilter = () => { try { sessionStorage.setItem(LIST_KEY, JSON.stringify(listFilter)); } catch { /* ignore */ } };
 
+// 條件一變，原本記住的捲動位置就沒意義了
 function listChanged() {
   saveListFilter();
+  viewScroll.list = 0;
   listLimit = LIST_INITIAL;
   renderList();
 }
@@ -946,7 +949,7 @@ function renderList() {
     box.innerHTML = `<p class="muted empty-state">${escapeHtml(emptyText('list.empty'))}</p>`;
     return;
   }
-  const list = filterRecords(all, listFilter);
+  const list = listRecords(all, listFilter);
   if (!list.length) {
     box.innerHTML = `<p class="muted empty-state">${escapeHtml(t('list.noMatch'))}</p>`;
     return;
@@ -976,55 +979,60 @@ function renderList() {
   }
 }
 
+// 清單卡片與桌機表格共用：日期、時間（未知時省略）、持續時間、疼痛程度，與幾個標記
+const PRESSURE_DROP = -5;
+function recordFacts(r) {
+  const d = new Date(r.start);
+  const drop = Number.isFinite(r.pressure_change_24h) && r.pressure_change_24h <= PRESSURE_DROP;
+  return {
+    date: dateLabel(d),
+    time: hasTime(r.start) ? clockLabel(d) : '',
+    dur: r.end ? formatDuration(r.start, r.end) : '',
+    level: Number.isFinite(r.intensity) ? Math.min(10, Math.max(0, r.intensity)) : null,
+    badges: [
+      isOngoing(r) && { cls: 'ongoing', text: t('list.ongoing') },
+      r.aura?.length && { cls: 'aura', icon: 'aura', text: t('list.auraBadge') },
+      needsDetails(r) && { cls: 'incomplete', icon: 'edit', text: t('list.flag.incomplete') },
+      drop && { cls: 'pressure', icon: 'weather', text: t('list.pressureDrop', { d: Math.abs(r.pressure_change_24h) }) },
+    ].filter(Boolean),
+  };
+}
+const intensityHtml = (level) => `<span class="intensity ${level == null ? 'none' : `i${level}`}" ${level == null ? `title="${escapeHtml(t('cal.legendUnknown'))}"` : ''}>${level ?? '–'}</span>`;
+
 // 桌機表格的一列（整列可點、可用鍵盤 Enter 打開）
 function recordRowHtml(r) {
-  const d = new Date(r.start);
-  const level = Number.isFinite(r.intensity) ? Math.min(10, Math.max(0, r.intensity)) : null;
-  const flags = [
-    isOngoing(r) ? t('list.ongoing') : '',
-    r.aura?.length ? t('list.auraBadge') : '',
-    needsDetails(r) ? t('list.flag.incomplete') : '',
-    Number.isFinite(r.pressure_change_24h) && r.pressure_change_24h <= PRESSURE_DROP ? t('list.pressureDrop', { d: Math.abs(r.pressure_change_24h) }) : '',
-  ].filter(Boolean);
+  const f = recordFacts(r);
   return `<tr class="record-row" data-id="${escapeHtml(r.id)}" tabindex="0">
-    <td><span class="record-date">${escapeHtml(dateLabel(d))}</span> ${r.start.slice(11, 16) !== '00:00' ? `<span class="muted">${escapeHtml(clockLabel(d))}</span>` : ''}</td>
-    <td><span class="intensity ${level == null ? 'none' : `i${level}`}">${level ?? '–'}</span></td>
-    <td>${escapeHtml(r.end ? formatDuration(r.start, r.end) : '')}</td>
+    <td><span class="record-date">${escapeHtml(f.date)}</span> ${f.time ? `<span class="muted">${escapeHtml(f.time)}</span>` : ''}</td>
+    <td>${intensityHtml(f.level)}</td>
+    <td>${escapeHtml(f.dur)}</td>
     <td>${escapeHtml(r.type ? t(`opt.type.${r.type}`) : '')}</td>
     <td>${escapeHtml(formatList((r.meds ?? []).map((m) => medText(m, r.start))))}</td>
-    <td>${escapeHtml(formatList(flags))}</td>
+    <td>${escapeHtml(formatList(f.badges.map((x) => x.text)))}</td>
   </tr>`;
 }
 
 // 列表與日曆共用的一列：
 // - 左：疼痛程度色塊（掃視時的錨點）
-// - 主行：日期、時間（未知時省略）、持續時間或「進行中」
-// - 膠囊：用藥、預兆、類型（只有使用者紀錄裡有兩種以上類型時才顯示）、明顯的氣壓下降
+// - 主行：日期、時間（未知時省略）、持續時間
+// - 膠囊：進行中、用藥、類型（只有使用者紀錄裡有兩種以上類型時才顯示）、其他標記
 // showType 由呼叫端依整體紀錄決定
-const PRESSURE_DROP = -5;
 function recordItemHtml(r, { showType = false } = {}) {
-  const d = new Date(r.start);
-  const date = dateLabel(d);
-  const time = r.start.slice(11, 16) !== '00:00' ? clockLabel(d) : '';
-  const when = r.end ? formatDuration(r.start, r.end) : '';
+  const f = recordFacts(r);
   const tag = (cls, content) => `<span class="tag ${cls}">${content}</span>`;
   const tags = [
-    isOngoing(r) ? tag('ongoing', escapeHtml(t('list.ongoing'))) : '',
+    ...f.badges.map((x) => tag(x.cls, `${x.icon ? icon(x.icon) : ''}${escapeHtml(x.text)}`)),
     ...(r.meds ?? []).map((m) => tag('med', `${icon('pill')}${escapeHtml(medText(m, r.start))}`)),
-    r.aura?.length ? tag('aura', `${icon('aura')}${escapeHtml(t('list.auraBadge'))}`) : '',
     showType && r.type && r.type !== 'unknown' ? tag('type', escapeHtml(t(`opt.type.${r.type}`))) : '',
-    Number.isFinite(r.pressure_change_24h) && r.pressure_change_24h <= PRESSURE_DROP
-      ? tag('pressure', `${icon('weather')}${escapeHtml(t('list.pressureDrop', { d: Math.abs(r.pressure_change_24h) }))}`) : '',
   ].filter(Boolean).join('');
-  const level = Number.isFinite(r.intensity) ? Math.min(10, Math.max(0, r.intensity)) : null;
   return `
     <li class="record" data-id="${escapeHtml(r.id)}">
-      <span class="intensity ${level == null ? 'none' : `i${level}`}" ${level == null ? `title="${escapeHtml(t('cal.legendUnknown'))}"` : ''}>${level ?? '–'}</span>
+      ${intensityHtml(f.level)}
       <div class="record-main">
         <div class="record-head">
-          <span class="record-date">${escapeHtml(date)}</span>
-          ${time ? `<span class="record-time">${escapeHtml(time)}</span>` : ''}
-          ${when ? `<span class="record-dur">${escapeHtml(when)}</span>` : ''}
+          <span class="record-date">${escapeHtml(f.date)}</span>
+          ${f.time ? `<span class="record-time">${escapeHtml(f.time)}</span>` : ''}
+          ${f.dur ? `<span class="record-dur">${escapeHtml(f.dur)}</span>` : ''}
         </div>
         ${tags ? `<div class="record-tags">${tags}</div>` : ''}
       </div>
@@ -1200,8 +1208,6 @@ function renderStats() {
   statsView?.render();
 }
 
-// 尚未決定是否記錄天氣、且已有紀錄時，在記錄頁詢問一次
-// 首頁近況：距離上次頭痛幾天、本月頭痛與用藥天數（用藥達門檻時醒目提示）
 // 首頁摘要卡：每張都點得進去看細節（日曆／統計／清單）
 function renderHomeSummary() {
   const records = store.getRecords().filter((r) => r.start);
@@ -1218,9 +1224,9 @@ function renderHomeSummary() {
   const incomplete = records.filter(needsDetails).length;
   const moh = m.mohWarnings.length > 0;
   const card = (go, label, value, note = '', { tone = '', flag = '' } = {}) => `
-    <button type="button" class="summary-card" data-go="${go}" ${flag ? `data-flag="${flag}"` : ''} ${tone ? `data-tone="${tone}"` : ''}>
-      <span class="summary-label">${escapeHtml(label)}</span>
-      <span class="summary-value">${escapeHtml(value)}</span>
+    <button type="button" class="tile summary-card" data-go="${go}" ${flag ? `data-flag="${flag}"` : ''} ${tone ? `data-tone="${tone}"` : ''}>
+      <span class="tile-label">${escapeHtml(label)}</span>
+      <span class="tile-value">${escapeHtml(value)}</span>
       ${note ? `<span class="summary-note">${tone ? icon('alert') : ''}${escapeHtml(note)}</span>` : ''}
     </button>`;
   const sinceValue = records.some(isOngoing) ? t('list.ongoing') : since <= 0 ? t('home.todayShort') : t('home.days', { n: since });
@@ -1241,13 +1247,15 @@ function onboardingSteps() {
     { key: 'weather', done: weather.getPref() != null },
   ];
 }
-const showOnboarding = () => !store.isDemo() && localStorage.getItem(ONBOARD_KEY) !== 'done' && onboardingSteps().some((st) => !st.done);
+// 新手步驟出現時，它就是首頁唯一的提示：備份卡、天氣提示都收起來（步驟裡已經包含）
+const onboardingDismissed = () => store.isDemo() || localStorage.getItem(ONBOARD_KEY) === 'done';
 
+// 回傳有沒有顯示，給其他首頁提示決定要不要讓位
 function renderOnboarding() {
   const el = $('#onboarding');
-  el.hidden = !showOnboarding();
-  if (el.hidden) return;
   const steps = onboardingSteps();
+  el.hidden = onboardingDismissed() || steps.every((st) => st.done);
+  if (el.hidden) return false;
   const next = steps.find((st) => !st.done)?.key;
   const action = {
     backup: `<button type="button" class="btn small" data-onboard="signin" ${authReady ? '' : 'disabled'}>${escapeHtml(t('auth.signIn'))}</button>`,
@@ -1267,13 +1275,14 @@ function renderOnboarding() {
       </li>`).join('')}
     </ol>
     <button type="button" class="link-btn small" data-onboard="skip">${escapeHtml(t('onboard.skip'))}</button>`;
+  return true;
 }
 
 // 有紀錄但還沒登入：首頁顯示「尚未備份」卡片（比頂部橫幅更具體：幾筆、會怎麼遺失）
 const needsBackup = () => !store.isDemo() && !auth.getEmail() && store.getRecords().length > 0;
-function renderBackupCard() {
+function renderBackupCard(onboarding) {
   const show = needsBackup();
-  $('#backup-card').hidden = !show || showOnboarding(); // 新手步驟裡已經有登入備份
+  $('#backup-card').hidden = !show || onboarding;
   if (show) $('#backup-body').textContent = t('backup.body', { n: store.getRecords().length });
   $('#btn-backup').disabled = !authReady;
 }
@@ -1383,8 +1392,8 @@ function exitDemo() {
   location.reload();
 }
 
-function renderWeatherPrompt() {
-  $('#weather-prompt').hidden = store.isDemo() || weather.getPref() != null || !store.getRecords().length || showOnboarding();
+function renderWeatherPrompt(onboarding) {
+  $('#weather-prompt').hidden = onboarding || store.isDemo() || weather.getPref() != null || !store.getRecords().length;
 }
 
 // js/theme.js 在 <head> 同步載入，headackTheme 一定存在
@@ -1414,10 +1423,10 @@ function render() {
   renderInstall();
   renderOngoing();
   renderHomeSummary();
-  renderOnboarding();
-  renderBackupCard();
+  const onboarding = renderOnboarding();
+  renderBackupCard(onboarding);
   renderTagline();
-  renderWeatherPrompt();
+  renderWeatherPrompt(onboarding);
   renderList();
   if (document.body.dataset.view === 'calendar') renderCalendarView(); // 隱藏時不畫，切過去時再畫
   renderStats();
@@ -1435,7 +1444,6 @@ function refreshLanguage() {
 
 // 版面（手機 / 桌機）由 CSS 依 body[data-view] 決定
 // 每個分頁各記自己的捲動位置：從清單切去別頁再回來，停在原本看的地方
-const viewScroll = {};
 function showView(name) {
   const prev = document.body.dataset.view;
   if (prev) viewScroll[prev] = window.scrollY;
@@ -1517,7 +1525,7 @@ function bindEvents() {
     const row = e.target.closest('tr[data-id]');
     if (row && (e.key === 'Enter' || e.key === ' ')) {
       e.preventDefault();
-      openForm(store.getRecords().find((r) => r.id === row.dataset.id));
+      row.click(); // 跟滑鼠點同一條路
     }
   });
 
@@ -1584,7 +1592,6 @@ function bindEvents() {
       // 點「待補資料」只看缺資料的；其他卡片清掉篩選看全部
       Object.assign(listFilter, { type: '', flags: card.dataset.flag ? [card.dataset.flag] : [] });
       listChanged();
-      viewScroll.list = 0;
     }
     if (card.dataset.go === 'calendar') goCal({ mode: 'month', month: thisMonth() }); // 卡片說的是本月
     showView(card.dataset.go);

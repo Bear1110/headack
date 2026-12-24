@@ -3,7 +3,7 @@
 // - 看診摘要：醫師會看的數據（頭痛天數、用藥天數與過度使用、發作特徵、叢集型、治療反應），可列印
 
 import { OPTIONS, MOH_THRESHOLDS, MED_BY_CODE } from './schema.js';
-import { RANGE_PRESETS, resolveRange, previousRange, filterRecords, analyze, MIN_DAYS_FOR_RATE } from './analysis.js';
+import { RANGE_PRESETS, resolveRange, previousRange, filterRecords, analyze, firstDay, MIN_DAYS_FOR_RATE } from './analysis.js';
 import { columnChart, tableView, proportionList, attachTooltips, applyProportions } from './charts.js';
 import { medLabel } from './widgets.js';
 import { icon } from './icons.js';
@@ -239,7 +239,8 @@ export function createStatsView(root, { t, getLang, getRecords, onAiAnalysis, em
     // 每月急性用藥天數（依類別），達門檻標 ⚠
     const cats = MED_CATS.filter((c) => a.months.some((m) => m.medDaysByCat[c]));
     // 超過 12 個月時只列有用藥的月份，避免表格過長
-    const listMonths = a.months.filter((m) => !m.noData && (a.months.length <= 12 || m.medDays > 0));
+    const dataMonths = a.months.filter((m) => !m.noData);
+    const listMonths = dataMonths.filter((m) => a.months.length <= 12 || m.medDays > 0);
     const medRows = listMonths.map((m) => {
       const cells = cats.map((c) => {
         const n = m.medDaysByCat[c] ?? 0;
@@ -253,7 +254,7 @@ export function createStatsView(root, { t, getLang, getRecords, onAiAnalysis, em
         <thead><tr><th>${esc(t('st.colMonth'))}</th>${cats.map((c) => `<th class="num" title="${esc(t(`catDesc.${c}`))}">${esc(t(`cat.${c}`))}</th>`).join('')}<th class="num">${esc(t('st.colTotal'))}</th></tr></thead>
         <tbody>${medRows}</tbody>
       </table></div>
-      ${listMonths.length < a.months.filter((m) => !m.noData).length ? `<p class="muted small">${esc(t('st.onlyMedMonths'))}</p>` : ''}
+      ${listMonths.length < dataMonths.length ? `<p class="muted small">${esc(t('st.onlyMedMonths'))}</p>` : ''}
       ${catLegend(cats, a.meds)}
       <p class="muted small">${esc(t('st.medDaysWhy'))}</p>
       <p class="muted small">${esc(t('st.mohNote'))}</p>
@@ -313,7 +314,7 @@ export function createStatsView(root, { t, getLang, getRecords, onAiAnalysis, em
     const range = resolveRange(state, all);
     const records = filterRecords(all, state);
     // 開始記錄的那天（看全部紀錄，不受篩選影響）：之前的日子是「沒有資料」，不是 0
-    const trackedFrom = all.reduce((min, r) => (r.start && r.start.slice(0, 10) < min ? r.start.slice(0, 10) : min), range.to);
+    const trackedFrom = firstDay(all, range.to);
     const a = analyze(records, { ...range, trackedFrom });
     const prevRange = state.range === 'all' ? null : previousRange(range);
     const prev = prevRange ? analyze(records, { ...prevRange, trackedFrom }) : null;

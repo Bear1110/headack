@@ -34,7 +34,11 @@ async function open(seed, { width = 390 } = {}) {
 // 手機分頁列往下捲會縮成小圓，第一下只是展開（既有設計），所以沒換到就再點一次
 async function nav(page, name) {
   const btn = `.nav button[data-view="${name}"]`;
-  if (await page.evaluate(() => document.documentElement.classList.contains('tabbar-collapsed'))) await page.click('.nav', { force: true });
+  const collapsed = () => page.evaluate(() => document.documentElement.classList.contains('tabbar-collapsed'));
+  if (await collapsed()) {
+    await page.click('.nav', { force: true });
+    assert.equal(await collapsed(), false, '縮起來的分頁列點一下要展開');
+  }
   await page.click(btn);
 }
 const view = (page) => page.evaluate(() => document.body.dataset.view);
