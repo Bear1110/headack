@@ -4,8 +4,10 @@
 :root {
   --bg: #f6f7fb;
   --surface: #ffffff;
+  --raised: #eef0f5; /* 卡片裡再浮起一層：表頭、輸入框、hover */
   --text: #1f2330;
-  --muted: #6b7180;
+  --text-secondary: #4a5060; /* 說明文字 */
+  --muted: #5f6573; /* 最淡的文字（時間、計數）；原 #6b7180 在 --bg 上只有 4.56:1，--raised 上不到 4.5 */
   --border: #e2e5ee;
   --primary: #3b5bdb;
   --primary-text: #ffffff;
@@ -14,7 +16,7 @@
   --bear-border: #ecd3b4;
   --bear-text: #4b2b1e;
   --bear-shadow: rgb(143 85 54 / .22);
-  --danger: #d6336c;
+  --danger: #c2255c; /* 原 #d6336c 在 --bg 上只有 4.31:1 */
   --warning-bg: #fff4e6;
   --warning-text: #8a4b00;
   --series-1: #2a78d6;
@@ -23,7 +25,9 @@
   --grid: #e8eaf0;
   --good: #0a7d0a;
   --bad: #c0392b;
-  --radius: 14px;
+  --space: 8px; /* 間距以 8px 為單位 */
+  --radius: 12px; /* 卡片 */
+  --radius-btn: 8px; /* 按鈕、輸入框 */
   --gutter: 16px;
   --tabbar-h: 60px;
   --tabbar-gap: 10px; /* 手機分頁膠囊離邊緣多遠 */
@@ -34,28 +38,32 @@
   color-scheme: light;
 }
 
-/* 深色：js/theme.js 依設定（或跟隨系統）在 <html> 加上 data-theme="dark" */
+/* 深色：js/theme.js 依設定（或跟隨系統）在 <html> 加上 data-theme="dark"。
+   Warm Minimal：帶一點暖的灰階底色；主色沿用品牌藍（重新驗過對比，見 test/contrast.test.mjs）。
+   偏頭痛常怕光，深色是這個網站主要的樣子 */
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --bg: #14161c;
-  --surface: #1d2029;
-  --text: #e8eaf0;
-  --muted: #9aa0ae;
-  --border: #2d313d;
+  --bg: #151619;
+  --surface: #1e2024;
+  --raised: #26292e;
+  --border: #33363c;
+  --text: #eceae6;
+  --text-secondary: #b5b1aa;
+  --muted: #98948e;
   --primary: #748ffc;
   --primary-text: #10131a;
   --bear-bg: #ead8bf; /* 深色模式稍微調暗，避免一大塊太刺眼 */
   --bear-border: #d9c09f;
   --bear-shadow: rgb(0 0 0 / .35);
-  --danger: #f06595;
-  --warning-bg: #3a2a12;
-  --warning-text: #ffc078;
+  --danger: #f27a72;
+  --warning-bg: #2e2614;
+  --warning-text: #e3b341;
   --series-1: #3987e5;
   --series-2: #d95926;
   --aura: #9085e9;
-  --grid: #2a2e39;
-  --good: #3fbf3f;
-  --bad: #f06a6a;
+  --grid: #2c2f35;
+  --good: #4fc08d;
+  --bad: #f27a72;
 }
 
 * { box-sizing: border-box; }
@@ -191,14 +199,14 @@ body[data-view="settings"] #view-settings { display: flex; }
 .btn {
   appearance: none; border: 1px solid var(--primary); cursor: pointer;
   background: var(--primary); color: var(--primary-text);
-  border-radius: 10px; padding: .6rem 1rem; font: inherit; font-weight: 600;
+  border-radius: var(--radius-btn); padding: .6rem 1rem; font: inherit; font-weight: 600;
   min-height: var(--tap);
 }
 .btn.ghost { background: transparent; color: var(--primary); }
 .btn.danger { border-color: var(--danger); color: var(--danger); }
 .btn.small { padding: .35rem .7rem; font-size: .85rem; min-height: 36px; white-space: nowrap; }
 .btn.wide { width: 100%; }
-.btn:disabled { opacity: .5; cursor: default; }
+.btn:disabled { opacity: .5; cursor: not-allowed; }
 
 /* 手機首頁的主角：大到單手、在疼痛中也按得到 */
 .btn.huge {
@@ -251,12 +259,12 @@ body[data-view="settings"] #view-settings { display: flex; }
 .ongoing.stale { border-color: var(--warning-text); }
 .ongoing-meds { display: flex; align-items: flex-start; gap: .4rem; margin: 0 0 .5rem; color: var(--text); }
 .ongoing-meds .icon { width: 18px; height: 18px; flex: none; margin-top: .1em; color: var(--primary); }
-.ongoing-note { display: flex; align-items: flex-start; gap: .4rem; margin-top: .6rem; padding: .5rem .65rem; border-radius: 10px; line-height: 1.4; }
+.ongoing-note { display: flex; align-items: flex-start; gap: .4rem; margin-top: .6rem; padding: .5rem .65rem; border-radius: var(--radius-btn); line-height: 1.4; }
 .ongoing-note .icon { width: 18px; height: 18px; flex: none; margin-top: .1em; }
 .intensity-pick { display: grid; grid-template-columns: repeat(5, 1fr); gap: .4rem; }
 .intensity-pick button {
   appearance: none; font: inherit; font-weight: 700; cursor: pointer;
-  min-height: var(--tap); border-radius: 10px;
+  min-height: var(--tap); border-radius: var(--radius-btn);
   border: 1px solid var(--border); background: var(--bg); color: var(--text);
 }
 .intensity-pick button[aria-pressed="true"] {
@@ -286,12 +294,12 @@ body[data-view="settings"] #view-settings { display: flex; }
 /* 桌機清單：有表頭的表格 */
 .record-table { width: 100%; border-collapse: collapse; font-size: .9rem; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
 .record-table th, .record-table td { padding: .55rem .75rem; text-align: start; border-bottom: 1px solid var(--border); vertical-align: middle; }
-.record-table thead th { font-size: .8rem; color: var(--muted); font-weight: 600; background: var(--bg); position: sticky; top: 0; }
-.record-table .list-month th { font-size: .85rem; color: var(--muted); background: var(--bg); }
+.record-table thead th { font-size: .8rem; color: var(--text-secondary); font-weight: 600; background: var(--raised); position: sticky; top: 0; }
+.record-table .list-month th { font-size: .85rem; color: var(--muted); background: var(--surface); }
 .record-row { cursor: pointer; }
 .record-row td:nth-child(-n+4) { white-space: nowrap; } /* 日期、疼痛、持續、類型不折行；用藥與標記可折 */
 .record-row:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
-@media (hover: hover) { .record-row:hover { background: var(--bg); } }
+@media (hover: hover) { .record-row:hover { background: var(--raised); } }
 .record-table .intensity { width: 32px; height: 32px; font-size: .85rem; }
 .record-main .small { overflow-wrap: anywhere; }
 .intensity.none { background: var(--bg); color: var(--muted); border: 1px dashed var(--border); }
@@ -372,6 +380,7 @@ body[data-view="settings"] #view-settings { display: flex; }
 .cal-day.has-headache { background: hsl(calc(120 - var(--lvl, 5) * 12) 65% 45%); color: #fff; font-weight: 700; }
 .cal-day.no-intensity { background: var(--muted); }
 .cal-day.today { border-color: var(--primary); border-width: 2px; }
+.cal-day.severe, .cal-legend .sw.severe { box-shadow: inset 0 0 0 2px #fff; } /* 7 分以上：白框，不只靠顏色分辨 */
 .cal-day.selected { outline: 3px solid var(--text); outline-offset: 1px; }
 .cal-med {
   position: absolute; bottom: 3px; left: 50%; transform: translateX(-50%);
@@ -474,7 +483,7 @@ body[data-view="settings"] #view-settings { display: flex; }
 
 /* 藥物類別說明 */
 .cat-legend { list-style: none; margin: .75rem 0 .25rem; padding: 0; display: flex; flex-direction: column; gap: .5rem; line-height: 1.6; }
-.cat-legend li { padding: .5rem .75rem; border-radius: 10px; background: var(--bg); }
+.cat-legend li { padding: .5rem .75rem; border-radius: var(--radius-btn); background: var(--bg); }
 .cat-used { margin-top: .2rem; font-weight: 600; }
 th[title] { cursor: help; text-decoration: underline dotted; text-underline-offset: 3px; }
 
@@ -491,8 +500,8 @@ th[title] { cursor: help; text-decoration: underline dotted; text-underline-offs
 /* 統計：數字卡片（也用於舊版單月統計） */
 .tiles { display: grid; grid-template-columns: repeat(2, 1fr); gap: .75rem; }
 .tile { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 1rem; }
-.tile-value { font-size: 1.8rem; font-weight: 700; }
-.tile-label { color: var(--muted); font-size: .85rem; }
+.tile-value { font-size: 1.75rem; font-weight: 700; line-height: 1.2; font-variant-numeric: tabular-nums; } /* 關鍵數字 28px */
+.tile-label { color: var(--text-secondary); font-size: .85rem; }
 .kv { list-style: none; margin: 0; padding: 0; }
 .kv li { display: flex; justify-content: space-between; padding: .3rem 0; border-bottom: 1px solid var(--border); }
 .kv li:last-child { border-bottom: 0; }
@@ -542,8 +551,8 @@ body.doc-page { padding-bottom: 0; }
 .row { display: grid; grid-template-columns: 1fr; column-gap: 1rem; }
 /* 16px 以上避免 iOS 聚焦時自動放大 */
 input, select, textarea {
-  font: inherit; font-size: max(16px, 1rem); color: var(--text); background: var(--bg);
-  border: 1px solid var(--border); border-radius: 10px; padding: .55rem .7rem;
+  font: inherit; font-size: max(16px, 1rem); color: var(--text); background: var(--raised);
+  border: 1px solid var(--border); border-radius: var(--radius-btn); padding: .55rem .7rem;
   min-height: var(--tap); width: 100%;
 }
 .field.inline input { width: auto; }
@@ -620,19 +629,19 @@ dialog.confirm-dialog h2 { font-size: 1.1rem; }
 }
 @media (hover: hover) { .icon-btn:hover { color: var(--danger); } } /* 手機點過會留著 :hover，看起來像選到 */
 .med-controls { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .4rem; align-items: center; }
-.stepper { display: inline-flex; align-items: center; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
+.stepper { display: inline-flex; align-items: center; border: 1px solid var(--border); border-radius: var(--radius-btn); background: var(--surface); }
 .stepper button {
   appearance: none; border: 0; background: none; color: var(--primary); font: inherit; font-size: 1.2rem; font-weight: 700;
   width: var(--tap); height: var(--tap); cursor: pointer;
 }
 .stepper output { min-width: 4.5em; text-align: center; font-weight: 600; }
-.seg { display: flex; flex: 1 1 260px; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; background: var(--surface); }
+.seg { display: flex; flex: 1 1 260px; border: 1px solid var(--border); border-radius: var(--radius-btn); overflow: hidden; background: var(--surface); }
 .seg button {
   appearance: none; flex: 1; border: 0; background: none; color: var(--text); font: inherit; font-size: .8rem;
   min-height: var(--tap); padding: .25rem .4rem; cursor: pointer; line-height: 1.2;
 }
 .seg button + button { border-inline-start: 1px solid var(--border); }
-.med-time { display: inline-flex; align-items: center; gap: .3rem; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); padding-inline: .5rem; color: var(--muted); }
+.med-time { display: inline-flex; align-items: center; gap: .3rem; border: 1px solid var(--border); border-radius: var(--radius-btn); background: var(--surface); padding-inline: .5rem; color: var(--muted); }
 .med-time svg { width: 1em; height: 1em; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
 .med-time input { border: 0; background: transparent; color: var(--text); font: inherit; min-height: 2.4rem; padding: 0; }
 .med-time input::-webkit-calendar-picker-indicator { display: none; }
@@ -808,7 +817,7 @@ dialog.quick-dialog::backdrop { background: #000; }
 .stats-tabs-row .stats-tabs { flex: 1; min-width: 0; }
 .ai-chip {
   appearance: none; flex: none; display: inline-flex; align-items: center; gap: .35rem; cursor: pointer;
-  padding: 0 .9rem; min-height: var(--tap); border-radius: 10px; font: inherit; font-size: .9rem; font-weight: 600;
+  padding: 0 .9rem; min-height: var(--tap); border-radius: var(--radius-btn); font: inherit; font-size: .9rem; font-weight: 600;
   border: 1px solid var(--primary); background: color-mix(in srgb, var(--primary) 12%, var(--surface)); color: var(--primary);
 }
 .ai-chip .icon { width: 18px; height: 18px; }
@@ -968,7 +977,7 @@ body[data-view="list"] .fab { display: grid; place-items: center; }
 /* ---------- 資料來源狀態 ---------- */
 .source-strip {
   display: flex; flex-wrap: wrap; gap: .35rem .9rem; width: 100%; min-height: var(--tap); margin: 0 0 .75rem; padding: .45rem .75rem;
-  border: 0; border-radius: 10px; background: var(--surface); color: var(--muted); font: inherit; font-size: .85rem; text-align: start; cursor: pointer;
+  border: 0; border-radius: var(--radius); background: var(--surface); color: var(--text-secondary); font: inherit; font-size: .85rem; text-align: start; cursor: pointer;
 }
 .source-strip[hidden] { display: none; }
 .src-chip { display: inline-flex; align-items: center; gap: .35rem; }
@@ -991,3 +1000,24 @@ body[data-view="list"] .fab { display: grid; place-items: center; }
 .suspect-pair { display: grid; gap: .4rem; margin-top: .4rem; font-size: .9rem; }
 @media (min-width: 600px) { .suspect-pair { grid-template-columns: 1fr 1fr; } }
 .suspect-tag { display: block; font-size: .78rem; font-weight: 600; }
+
+/* ---------- 互動狀態（全站一致） ---------- */
+/* 鍵盤焦點：所有可操作的東西都有同一種外框（滑鼠點擊不顯示） */
+:where(a, button, select, input, textarea, summary, [tabindex]):focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+:where(button, select, input, textarea):disabled { cursor: not-allowed; }
+
+/* 觸控裝置：主要可點的東西至少 44×44 */
+@media (pointer: coarse) {
+  .icon-btn-top { width: var(--tap); height: var(--tap); }
+  .btn.small, .chip-toggle, .chip-btn, .chip > span, .link-btn { min-height: var(--tap); }
+  .link-btn { display: inline-flex; align-items: center; }
+  .table-view summary { min-height: var(--tap); }
+  .about-links a, .site-footer nav a { display: inline-flex; align-items: center; min-height: var(--tap); }
+  .about-links a, .footer-gh { min-width: var(--tap); justify-content: center; }
+}
+/* 360px 左右的窄手機：左右留白收一點，月曆一格才有 44px */
+@media (max-width: 379px) {
+  :root { --gutter: 12px; }
+  #view-calendar:not(.year) .cal-month { padding: .25rem; }
+  #view-calendar:not(.year) .cal-grid { gap: 2px; }
+}

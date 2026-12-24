@@ -527,4 +527,5 @@ export default {
   'st.coveragePartial': 'You started logging on {first}, so this covers only {from} – {to} ({n} days); earlier days count as no data, not zero.',
   'st.definitions': 'Headache day = any entry touches that day (overnight counts both days; several entries on one day count once). Medication day = the day an entry with medication started.',
   'st.rateTooShort': 'Monthly averages appear once at least {n} days are covered.',
+  'cal.legendRing': 'White ring = 7 or more',
 };

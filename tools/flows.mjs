@@ -138,6 +138,24 @@ await check('新使用者記下第一筆後，第一步打勾、目前步驟換�
   await close();
 });
 
+await check('鍵盤：Tab 到的每個東西都看得到焦點外框（前 25 個）', async () => {
+  const { page, errors, close } = await open({ records, onboarding: 'done' }, { width: 1440 });
+  const missing = [];
+  for (let i = 0; i < 25; i++) {
+    await page.keyboard.press('Tab');
+    const info = await page.evaluate(() => {
+      const el = document.activeElement;
+      if (!el || el === document.body) return null;
+      const st = getComputedStyle(el);
+      return { name: `${el.tagName.toLowerCase()}${el.id ? `#${el.id}` : ''} ${(el.textContent || '').trim().slice(0, 12)}`, outline: st.outlineStyle !== 'none' && parseFloat(st.outlineWidth) > 0 };
+    });
+    if (info && !info.outline) missing.push(info.name);
+  }
+  assert.deepEqual(missing, []);
+  assert.deepEqual(errors, []);
+  await close();
+});
+
 await browser.close();
 stop();
 console.log(results.join('\n'));

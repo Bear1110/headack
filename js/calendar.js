@@ -70,6 +70,7 @@ export function renderCalendar({ records, months, lang, t, selected, linkMonths 
       const e = dayMap.get(key);
       const classes = ['cal-day'];
       if (e) classes.push('has-headache', e.max != null ? `i${e.max}` : 'no-intensity');
+      if (e?.max >= 7) classes.push('severe'); // 不只靠顏色：7 分以上加白框
       if (key === today) classes.push('today');
       if (key === selected) classes.push('selected');
       const future = key > today;

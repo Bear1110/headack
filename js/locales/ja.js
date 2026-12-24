@@ -527,4 +527,5 @@ export default {
   'st.coveragePartial': '記録開始が {first} のため、{from}〜{to}（{n} 日）だけを集計しています。それ以前は 0 ではなく「データなし」です。',
   'st.definitions': '頭痛日＝その日にかかる記録がある日（日をまたぐと両日、同じ日の複数件は 1 日）。服薬日＝薬を飲んだ記録の開始日。',
   'st.rateTooShort': '{n} 日分たまるまで月平均は表示しません。',
+  'cal.legendRing': '白枠＝7 以上',
 };
