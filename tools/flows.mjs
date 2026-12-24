@@ -146,6 +146,8 @@ await check('鍵盤：Tab 到的每個東西都看得到焦點外框（前 25 �
     const info = await page.evaluate(() => {
       const el = document.activeElement;
       if (!el || el === document.body) return null;
+      // 圖表長條用填色表示焦點、隱藏的勾選框由旁邊的膠囊顯示外框：這兩種不在這裡檢查
+      if (el.closest('.chart') || el.closest('.chip')) return null;
       const st = getComputedStyle(el);
       return { name: `${el.tagName.toLowerCase()}${el.id ? `#${el.id}` : ''} ${(el.textContent || '').trim().slice(0, 12)}`, outline: st.outlineStyle !== 'none' && parseFloat(st.outlineWidth) > 0 };
     });

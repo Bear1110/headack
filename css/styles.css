@@ -25,7 +25,6 @@
   --grid: #e8eaf0;
   --good: #0a7d0a;
   --bad: #c0392b;
-  --space: 8px; /* 間距以 8px 為單位 */
   --radius: 12px; /* 卡片 */
   --radius-btn: 8px; /* 按鈕、輸入框 */
   --gutter: 16px;
@@ -295,7 +294,7 @@ body[data-view="settings"] #view-settings { display: flex; }
 .record-table { width: 100%; border-collapse: collapse; font-size: .9rem; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
 .record-table th, .record-table td { padding: .55rem .75rem; text-align: start; border-bottom: 1px solid var(--border); vertical-align: middle; }
 .record-table thead th { font-size: .8rem; color: var(--text-secondary); font-weight: 600; background: var(--raised); position: sticky; top: 0; }
-.record-table .list-month th { font-size: .85rem; color: var(--muted); background: var(--surface); }
+.record-table .list-month th { font-size: .85rem; color: var(--muted); background: var(--bg); }
 .record-row { cursor: pointer; }
 .record-row td:nth-child(-n+4) { white-space: nowrap; } /* 日期、疼痛、持續、類型不折行；用藥與標記可折 */
 .record-row:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
@@ -376,11 +375,13 @@ body[data-view="settings"] #view-settings { display: flex; }
   display: grid; place-items: center; font: inherit; font-size: .85rem;
   border: 1px solid transparent; border-radius: 8px; background: var(--bg); color: var(--text);
 }
-.cal-day:disabled { opacity: .35; cursor: default; }
+.cal-day:disabled { opacity: .35; cursor: not-allowed; }
 .cal-day.has-headache { background: hsl(calc(120 - var(--lvl, 5) * 12) 65% 45%); color: #fff; font-weight: 700; }
-.cal-day.no-intensity { background: var(--muted); }
+.cal-day.no-intensity { background: var(--muted); color: var(--bg); } /* 白字在深色主題的 --muted 上只有 3:1 */
 .cal-day.today { border-color: var(--primary); border-width: 2px; }
-.cal-day.severe, .cal-legend .sw.severe { box-shadow: inset 0 0 0 2px #fff; } /* 7 分以上：白框，不只靠顏色分辨 */
+/* 7 分以上加一圈框（不只靠顏色分辨）：用文字色，淺色、深色主題都跟卡片底色和格子顏色分得開 */
+.cal-day.severe, .cal-legend .sw.severe { box-shadow: inset 0 0 0 2px var(--text); }
+#view-calendar.year .cal-months .cal-day.severe { box-shadow: inset 0 0 0 1px var(--text); }
 .cal-day.selected { outline: 3px solid var(--text); outline-offset: 1px; }
 .cal-med {
   position: absolute; bottom: 3px; left: 50%; transform: translateX(-50%);
@@ -420,7 +421,7 @@ body[data-view="settings"] #view-settings { display: flex; }
   padding: .3rem .8rem; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); color: var(--text);
 }
 .chip-toggle[aria-pressed="true"] { background: var(--primary); border-color: var(--primary); color: var(--primary-text); }
-.chip-toggle:disabled { opacity: .4; cursor: default; }
+.chip-toggle:disabled { opacity: .4; cursor: not-allowed; }
 .chip-count { margin-inline-start: .4em; font-size: .8em; opacity: .75; font-variant-numeric: tabular-nums; }
 .filter-hint { font-weight: 400; }
 .seg.stats-tabs { flex: none; }
@@ -778,13 +779,13 @@ dialog.quick-dialog::backdrop { background: #000; }
 .qf-intensity { grid-template-columns: repeat(5, 1fr); }
 .qf-num {
   appearance: none; font: inherit; font-size: 1.5rem; font-weight: 700; cursor: pointer;
-  min-height: 68px; border-radius: 14px; border: 1px solid var(--qf-border); background: var(--qf-surface); color: var(--qf-text);
+  min-height: 68px; border-radius: var(--radius); border: 1px solid var(--qf-border); background: var(--qf-surface); color: var(--qf-text);
 }
 .qf-num[aria-pressed="true"] { border-color: transparent; color: #fff; background: hsl(calc(120 - var(--lvl, 5) * 12) 55% 40%); }
 .qf-chips { grid-template-columns: 1fr 1fr; }
 .qf-chip, .qf-big {
   appearance: none; font: inherit; font-size: 1.05rem; cursor: pointer; text-align: start; line-height: 1.3;
-  min-height: 60px; padding: .6rem .9rem; border-radius: 14px;
+  min-height: 60px; padding: .6rem .9rem; border-radius: var(--radius);
   border: 1px solid var(--qf-border); background: var(--qf-surface); color: var(--qf-text);
 }
 .qf-taken { list-style: none; margin: 1rem 0 0; padding: 0; display: flex; flex-direction: column; gap: .4rem; }
@@ -805,7 +806,7 @@ dialog.quick-dialog::backdrop { background: #000; }
 }
 .qf-primary, .qf-secondary {
   appearance: none; flex: 1; font: inherit; font-size: 1.1rem; font-weight: 600; cursor: pointer;
-  min-height: 56px; border-radius: 14px;
+  min-height: 56px; border-radius: var(--radius);
 }
 .qf-primary { background: var(--qf-accent); border: 1px solid var(--qf-accent); color: var(--qf-accent-text); }
 .qf-secondary { background: transparent; border: 1px solid var(--qf-border); color: var(--qf-text); }
@@ -1009,8 +1010,8 @@ body[data-view="list"] .fab { display: grid; place-items: center; }
 /* 觸控裝置：主要可點的東西至少 44×44 */
 @media (pointer: coarse) {
   .icon-btn-top { width: var(--tap); height: var(--tap); }
-  .btn.small, .chip-toggle, .chip-btn, .chip > span, .link-btn { min-height: var(--tap); }
-  .link-btn { display: inline-flex; align-items: center; }
+  .btn.small, .chip-toggle, .chip-btn, .chip > span, .link-btn:not(.cal-month-link) { min-height: var(--tap); }
+  .link-btn:not(.cal-month-link) { display: inline-flex; align-items: center; } /* 年檢視的月份標題要維持緊湊 */
   .table-view summary { min-height: var(--tap); }
   .about-links a, .site-footer nav a { display: inline-flex; align-items: center; min-height: var(--tap); }
   .about-links a, .footer-gh { min-width: var(--tap); justify-content: center; }

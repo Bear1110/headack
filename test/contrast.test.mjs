@@ -28,10 +28,12 @@ export function contrast(a, b) {
 
 // [文字, 背景]：畫面上真的會這樣疊的組合
 const PAIRS = [
-  ['text', 'bg'], ['text', 'surface'], ['text', 'raised'],
+  ['text', 'bg'], ['text', 'surface'], ['text', 'raised'], // text on surface 也是 7 分以上日曆框跟卡片的對比
   ['text-secondary', 'surface'], ['text-secondary', 'bg'],
   ['muted', 'bg'], ['muted', 'surface'], ['muted', 'raised'],
-  ['primary', 'bg'], ['primary', 'surface'], // 連結、ghost 按鈕文字
+  ['text-secondary', 'raised'], // 表頭
+  ['bg', 'muted'], // 未記錄程度的日曆格子
+  ['primary', 'bg'], ['primary', 'surface'], ['primary', 'raised'], // 連結、ghost 按鈕文字
   ['primary-text', 'primary'], // 主要按鈕
   ['warning-text', 'warning-bg'], ['warning-text', 'surface'],
   ['danger', 'surface'], ['danger', 'bg'],
