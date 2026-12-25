@@ -21,7 +21,7 @@ function fakeSheets(rows = [[...RECORD_COLUMNS]]) {
     if (method === 'GET' && !ref) data = { values: rows };
     else if (method === 'GET') { const { col, row } = cell(ref); data = { values: [[rows[row]?.[col] ?? '']] }; }
     else if (method === 'POST') rows.push(...values);
-    else if (method === 'PUT') { const { col, row } = cell(ref); values[0].forEach((v, i) => { (rows[row] ??= [])[col + i] = v; }); }
+    else if (method === 'PUT') { const { col, row } = cell(ref); values[0].forEach((v, i) => { if (v !== null) (rows[row] ??= [])[col + i] = v; /* 真的 API 也略過 null */ }); }
     return { ok: true, status: 200, json: async () => data };
   };
   return rows;
@@ -164,9 +164,24 @@ test('一台補了結束時間、另一台標「忘了」：以時間為準', as
     await a((s) => { s.saveRecord({ ...base }, { isNew: true }); return s.sync(sheet, 'tok'); });
     await b((s) => s.sync(sheet, 'tok'));
     await a((s) => { s.saveRecord({ ...s.getRecords()[0], end: '2026-10-06T09:00', updated_at: tEnd }, { isNew: false }); return s.sync(sheet, 'tok'); });
-    await b((s) => { s.saveRecord({ ...s.getRecords()[0], end_unknown: '1', updated_at: tForgot }, { isNew: false }); return s.sync(sheet, 'tok'); });
+    const { conflicts } = await b((s) => { s.saveRecord({ ...s.getRecords()[0], end_unknown: '1', updated_at: tForgot }, { isNew: false }); return s.sync(sheet, 'tok'); });
     const row = Object.fromEntries(RECORD_COLUMNS.map((c, i) => [c, rows[1][i]]));
     assert.equal(row.end, '2026-10-06T09:00');
     assert.equal(row.end_unknown, '');
+    assert.equal(conflicts, 1, '「忘了」沒被採用，要告訴使用者');
   }
+});
+
+test('使用者寫在沒有標題的欄位裡的內容，不會被新欄位佔用或清掉', async () => {
+  const old = RECORD_COLUMNS.filter((c) => c !== 'end_unknown');
+  const cells = { id: 'old1', start: '2026-09-01T08:00', updated_at: T(0) };
+  const rows = fakeSheets([[...old], [...old.map((h) => cells[h] ?? ''), '沒標題的註記']]);
+  const sheet = new Spreadsheet('sid', { 0: 'records' });
+  const a = await device('nolabel');
+  await a((s) => s.sync(sheet, 'tok'));
+  await a((s) => { s.saveRecord({ ...s.getRecords()[0], intensity: 3, end_unknown: '1', updated_at: T(1) }, { isNew: false }); return s.sync(sheet, 'tok'); });
+  assert.equal(rows[0][old.length + 1], 'end_unknown');
+  assert.equal(rows[1][old.length], '沒標題的註記');
+  assert.equal(rows[1][old.length + 1], '1');
+  assert.equal(rows[1][old.indexOf('intensity')], 3);
 });

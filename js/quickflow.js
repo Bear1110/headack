@@ -42,7 +42,7 @@ export function createQuickFlow(dialog, { t, getRecord, saveRecord, frequentMeds
   const close = () => dialog.close();
   const finish = () => {
     close();
-    notify(t(mode === 'end' ? 'qf.doneEnd' : 'qf.doneStart'));
+    if (mode === 'start') notify(t('qf.doneStart')); // 'end' 由 endRecord 在關閉後顯示（含「復原」）
   };
   const next = () => {
     if (index >= steps.length - 1) return finish();

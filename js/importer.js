@@ -55,6 +55,7 @@ Rules:
 - One record per headache episode.
 - "start" is required. Use local time "YYYY-MM-DDTHH:mm". If only the date is known, use "YYYY-MM-DD". If the year is not stated, ask me instead of guessing.
 - "end": same format, or "" if unknown.
+- "end_unknown": "1" if the headache is over but my notes do not say when it ended; otherwise leave it out.
 - "intensity": integer 0-10, or null if unknown. Convert other scales (e.g. mild/moderate/severe ≈ 3/6/9).
 - "type": one of these codes, or "" if unknown:
 ${list('opt.type', OPTIONS.type)}

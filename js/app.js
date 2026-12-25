@@ -469,9 +469,21 @@ function endRecord(id, { unknown = false } = {}) {
   if (!r) return;
   buzz();
   save({ ...r, ...(unknown ? { end: '', end_unknown: '1' } : { end: nowLocal() }) }, false, { quiet: true });
-  // 有吃藥但還沒填效果：結束當下最記得，問一題就好；否則提供「復原」（避免誤觸）
-  if (r.meds?.length && !r.med_effect) quickFlow.open(id, 'end');
-  else toast(t(unknown ? 'undo.endUnknown' : 'undo.ended'), 6000, { label: t('undo.undo'), run: () => save({ ...r }, false, { quiet: true }) });
+  // 只還原結束時間，剛剛補的藥效留著
+  const offerUndo = (msg) => toast(msg, 6000, {
+    label: t('undo.undo'),
+    run: () => {
+      const cur = store.getRecords().find((x) => x.id === id);
+      if (cur) save({ ...cur, end: '', end_unknown: '' }, false, { quiet: true });
+    },
+  });
+  // 有吃藥但還沒填效果：結束當下最記得，問一題就好；問完（或直接關掉）再提供「復原」（避免誤觸）
+  if (r.meds?.length && !r.med_effect) {
+    quickFlow.open(id, 'end');
+    $('#quick-dialog').addEventListener('close', () => {
+      if (store.getRecords().some((x) => x.id === id)) offerUndo(t('qf.doneEnd'));
+    }, { once: true });
+  } else offerUndo(t(unknown ? 'undo.endUnknown' : 'undo.ended'));
 }
 
 // 進行中卡片上的「吃了 X」：一鍵記下用藥（用量 1、時間是現在），同一種藥再按一次就是再吃一次。

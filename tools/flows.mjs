@@ -207,6 +207,24 @@ await check('忘了什麼時候結束：卡片一按就不再進行中、可復�
   await close();
 });
 
+await check('有用藥時誤按「忘了」：關掉藥效問題後仍可復原，藥效保留', async () => {
+  const start = { ...records.find((r) => r.id === 'fx-ongoing'), meds: [{ code: 'eve', amount: 1, timing: 'early', name: '', at: '' }] };
+  const saved = (page) => page.evaluate(() => JSON.parse(localStorage.getItem('hl.records'))[0]);
+  for (const answer of [true, false]) {
+    const { page, errors, close } = await open({ records: [start], onboarding: 'done' });
+    await page.click('[data-action="end-unknown"]');
+    if (answer) await page.click('#quick-dialog [data-effect="good"]');
+    if (await page.locator('#quick-dialog').evaluate((d) => d.open)) await page.keyboard.press('Escape');
+    await page.click('#toast .toast-action');
+    const r = await saved(page);
+    assert.equal(r.end_unknown, '');
+    assert.equal(r.med_effect, answer ? 'good' : '');
+    assert.equal(await page.locator('#ongoing .card').count(), 1);
+    assert.deepEqual(errors, []);
+    await close();
+  }
+});
+
 await browser.close();
 stop();
 console.log(results.join('\n'));

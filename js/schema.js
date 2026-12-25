@@ -157,6 +157,7 @@ export function normalizeMeds(v) {
 // 物件 → 依標題列順序排出的一列
 export function recordToRow(record, headers) {
   return headers.map((h) => {
+    if (!h) return null; // 沒有標題的欄位不是我們的：Sheets API 遇到 null 會略過那一格，不會清掉
     const v = record[h];
     if (h === 'meds') return serializeMeds(v);
     if (v == null) return '';

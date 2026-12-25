@@ -111,7 +111,7 @@ export class Spreadsheet {
     const data = await api(token, `${SHEETS}/${this.id}/values/${encodeURIComponent(this.recordsRange)}?valueRenderOption=UNFORMATTED_VALUE`);
     const rows = data.values ?? [];
     this.headers = (rows[0] ?? []).map((h) => String(h).trim());
-    await this.#ensureHeaders(token);
+    await this.#ensureHeaders(token, rows);
     const records = [];
     const rowIndexById = new Map();
     rows.slice(1).forEach((row, i) => {
@@ -123,12 +123,13 @@ export class Spreadsheet {
     return { records, rowIndexById };
   }
 
-  // 若使用者刪掉了某些欄位標題（或日後 Schema 新增欄位），把缺的欄位補在最右邊
-  async #ensureHeaders(token) {
+  // 若使用者刪掉了某些欄位標題（或日後 Schema 新增欄位），把缺的欄位補在最右邊。
+  // 「最右邊」看整張表而不只是標題列：使用者可能在沒有標題的欄位寫了東西，不能佔用
+  async #ensureHeaders(token, rows) {
     const missing = RECORD_COLUMNS.filter((c) => !this.headers.includes(c));
     if (!missing.length) return;
-    const startCol = this.headers.length;
-    this.headers = [...this.headers, ...missing];
+    const startCol = rows.reduce((n, row) => Math.max(n, row.length), 0);
+    this.headers = [...Array.from({ length: startCol }, (_, i) => this.headers[i] ?? ''), ...missing];
     await api(token, `${SHEETS}/${this.id}/values/${encodeURIComponent(`${this.recordsRange}!${colLetter(startCol)}1`)}?valueInputOption=RAW`, {
       method: 'PUT',
       body: { values: [missing] },
@@ -197,11 +198,13 @@ export class Spreadsheet {
         else lost = true;
       }
       if (!remoteNewer) merged.updated_at = changes.updated_at;
+      const final = normalizeRecord(merged);
+      if (changes.end_unknown && !final.end_unknown) lost = true; // 別台已補了結束時間，「忘了」沒有採用
       if (await this.#idAt(token, rowIndex) !== id) continue; // 列號位移，重新找
       const range = `${this.recordsRange}!A${rowIndex + 1}`;
       await api(token, `${SHEETS}/${this.id}/values/${encodeURIComponent(range)}?valueInputOption=RAW`, {
         method: 'PUT',
-        body: { values: [recordToRow(normalizeRecord(merged), this.headers)] },
+        body: { values: [recordToRow(final, this.headers)] },
       });
       return lost ? 'stale' : 'ok';
     }

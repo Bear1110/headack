@@ -174,7 +174,7 @@ export function sync(sheet, token) {
         if (op.type === 'delete') records = records.filter((r) => r.id !== op.id);
         else if (op.type === 'patch') {
           const r = records.find((x) => x.id === op.id);
-          if (r) applyUpsert(records, { ...r, ...op.changes });
+          if (r) applyUpsert(records, normalizeRecord({ ...r, ...op.changes }));
         } else applyUpsert(records, op.record);
       }
       write(LAST_SYNC_KEY, new Date().toISOString());
