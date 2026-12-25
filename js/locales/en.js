@@ -393,7 +393,7 @@ export default {
   'health.readOnly': 'This site only reads that tab and never changes it; the data stays in your browser and your spreadsheet.',
   'health.formatLink': 'Column format',
   'health.paren': ' ({x})',
-  'health.sleepBefore': 'Sleep before',
+  'health.sleepBefore': 'Sleep before (night of {from}–{to})',
   'health.sleep': 'Slept {h} h',
   'health.deep': 'deep {h}',
   'health.rem': 'REM {h}',
@@ -532,4 +532,5 @@ export default {
   'log.endUnknown': 'It\'s over, but I forgot when',
   'list.endUnknown': 'End time unknown',
   'undo.endUnknown': 'Marked as over, end time unknown',
+  'health.sleepMissing': 'No sleep data for this night yet',
 };

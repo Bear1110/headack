@@ -393,7 +393,7 @@ export default {
   'health.readOnly': '本网站只读取这个分页，不会修改它；数据只留在你的浏览器与表格。',
   'health.formatLink': '字段格式说明',
   'health.paren': '（{x}）',
-  'health.sleepBefore': '头痛前一觉',
+  'health.sleepBefore': '头痛前一觉（{from}–{to} 那晚）',
   'health.sleep': '睡眠 {h} 小时',
   'health.deep': '深睡 {h}',
   'health.rem': 'REM {h}',
@@ -532,4 +532,5 @@ export default {
   'log.endUnknown': '已经结束，忘了什么时候',
   'list.endUnknown': '结束时间不明',
   'undo.endUnknown': '已标为结束，时间不明',
+  'health.sleepMissing': '还没有这一晚的睡眠数据',
 };

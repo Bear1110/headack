@@ -147,15 +147,20 @@ export function dayData(date) {
   return cache.get(date) ?? null;
 }
 
-// 頭痛開始前的那一覺：開始那天起床的那一覺；但如果頭痛在那一覺入睡之前就開始（例如凌晨還沒睡），
-// 就是前一天起床的那一覺。時間 00:00 代表只知道日期（匯入的舊紀錄），一律取當天的。
+// 頭痛開始前的那一覺：開始那天起床的那一覺（3/2 的頭痛 → 3/2 那列，也就是 3/1–3/2 那晚）。
+// 只有確定頭痛在那一覺入睡之前就開始（例如凌晨還沒睡），才是前一天起床的那一覺。
+// 時間 00:00 代表只知道日期（匯入的舊紀錄），一律取當天的。
+// 回傳 { date, day }；那天的睡眠還沒有資料時 day 是 null，不拿別天的頂替。
+// 比最早一筆健康數據還早的紀錄回傳 null（那時還沒開始記，不用提示缺資料）。
 export function sleepBefore(start, days = cache) {
   if (!start) return null;
-  const date = start.slice(0, 10);
-  const today = days.get(date);
-  if (today?.sleep_h != null && (!hasTime(start) || !today.bedtime || today.bedtime <= start)) return today;
-  const prev = days.get(addDays(date, -1));
-  return prev?.sleep_h != null ? prev : null;
+  const withSleep = (date) => (days.get(date)?.sleep_h != null ? days.get(date) : null);
+  let date = start.slice(0, 10);
+  const bedtime = withSleep(date)?.bedtime;
+  if (hasTime(start) && bedtime && bedtime > start) date = addDays(date, -1);
+  const day = withSleep(date);
+  if (!day && ![...days.keys()].some((d) => d <= date)) return null;
+  return { date, day };
 }
 
 // ---------- 顯示文字 ----------

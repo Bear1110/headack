@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { fixtureRecords, startServer, seedScript } from './fixture.mjs';
+import { fixtureRecords, fixtureHealth, startServer, seedScript } from './fixture.mjs';
 
 const repo = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const { chromium } = await import(process.env.PLAYWRIGHT ?? 'playwright');
@@ -223,6 +223,24 @@ await check('有用藥時誤按「忘了」：關掉藥效問題後仍可復原�
     assert.deepEqual(errors, []);
     await close();
   }
+});
+
+await check('頭痛前一覺：今天的睡眠還沒進來就直說，不拿昨天的頂替；改開始時間會跟著換', async () => {
+  const health = await fixtureHealth(repo); // 最新一天是昨天
+  const { page, errors, close } = await open({ records, health, onboarding: 'done' });
+  await nav(page, 'list');
+  await page.click('#fab');
+  const start = page.locator('#record-form [name="start"]');
+  const today = (await start.inputValue()).slice(0, 10);
+  const text = () => page.textContent('#form-health');
+  await start.fill(`${today}T10:39`);
+  assert.match(await text(), /還沒有這一晚的睡眠資料/);
+  await start.fill(`${health.at(-1)[0]}T10:39`);
+  const [, m, d] = health.at(-1)[0].split('-').map(Number);
+  assert.match(await text(), new RegExp(`–${m}/${d}\\(.\\) 那晚）.*睡眠 [\\d.]+ 小時`));
+  assert.deepEqual(errors, []);
+  if (process.env.SHOT_SLEEP) await page.locator('#form-health').screenshot({ path: process.env.SHOT_SLEEP });
+  await close();
 });
 
 await browser.close();

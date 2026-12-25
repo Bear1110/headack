@@ -25,16 +25,24 @@ test('依欄名解析，數字或數字字串都接受，空白為 null，時間
 });
 
 test('頭痛前一覺：一般情況取開始那天起床的那一覺', () => {
-  assert.equal(sleepBefore('2026-12-05T15:00', days).date, '2026-12-05');
+  assert.equal(sleepBefore('2026-12-05T15:00', days).day.date, '2026-12-05');
 });
 
 test('頭痛前一覺：在那一覺入睡前就開始，取前一天的', () => {
-  assert.equal(sleepBefore('2026-12-04T00:10', days)?.date, undefined); // 12/03 沒有資料
-  assert.equal(sleepBefore('2026-12-05T23:00', days).date, '2026-12-05');
+  assert.equal(sleepBefore('2026-12-04T00:10', days), null); // 12/03 沒有資料
+  assert.equal(sleepBefore('2026-12-05T23:00', days).day.date, '2026-12-05');
   const late = parseDaily([HEADER, ['2026-12-05', '', '2026-12-05 2:00', '2026-12-05 9:00', '7']]);
   late.set('2026-12-04', days.get('2026-12-04'));
-  assert.equal(sleepBefore('2026-12-05T01:00', late).date, '2026-12-04');
-  assert.equal(sleepBefore('2026-12-05T00:00', late).date, '2026-12-05'); // 只知道日期：取當天
+  assert.equal(sleepBefore('2026-12-05T01:00', late).day.date, '2026-12-04');
+  assert.equal(sleepBefore('2026-12-05T00:00', late).day.date, '2026-12-05'); // 只知道日期：取當天
+});
+
+test('頭痛前一覺：當天的睡眠還沒進來時不拿前一天的頂替', () => {
+  assert.deepEqual(sleepBefore('2026-12-06T10:00', days), { date: '2026-12-06', day: null });
+  const noSleep = parseDaily([HEADER, ['2026-12-05', '100', '', '', '7'], ['2026-12-06', '200']]);
+  assert.deepEqual(sleepBefore('2026-12-06T10:00', noSleep), { date: '2026-12-06', day: null });
+  assert.equal(sleepBefore('2020-01-01T10:00', days), null); // 還沒開始記健康數據
+  assert.equal(sleepBefore('2026-12-06T10:00', new Map()), null);
 });
 
 test('千分位或小數逗號的文字不猜，視為沒有資料', () => {

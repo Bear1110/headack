@@ -393,7 +393,7 @@ export default {
   'health.readOnly': '本網站只讀取這個分頁，不會修改它；資料只留在你的瀏覽器與試算表。',
   'health.formatLink': '欄位格式說明',
   'health.paren': '（{x}）',
-  'health.sleepBefore': '頭痛前一覺',
+  'health.sleepBefore': '頭痛前一覺（{from}–{to} 那晚）',
   'health.sleep': '睡眠 {h} 小時',
   'health.deep': '深睡 {h}',
   'health.rem': 'REM {h}',
@@ -532,4 +532,5 @@ export default {
   'log.endUnknown': '已經結束，忘了什麼時候',
   'list.endUnknown': '結束時間不明',
   'undo.endUnknown': '已標為結束，時間不明',
+  'health.sleepMissing': '還沒有這一晚的睡眠資料',
 };

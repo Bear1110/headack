@@ -393,7 +393,7 @@ export default {
   'health.readOnly': 'このサイトはそのタブを読み取るだけで、変更しません。データはブラウザとスプレッドシートにだけ残ります。',
   'health.formatLink': '列の形式',
   'health.paren': '（{x}）',
-  'health.sleepBefore': '頭痛前の睡眠',
+  'health.sleepBefore': '頭痛前の睡眠（{from}–{to} の夜）',
   'health.sleep': '睡眠 {h} 時間',
   'health.deep': '深い睡眠 {h}',
   'health.rem': 'REM {h}',
@@ -532,4 +532,5 @@ export default {
   'log.endUnknown': '終わったが、時刻は忘れた',
   'list.endUnknown': '終了時刻不明',
   'undo.endUnknown': '終了（時刻不明）として記録しました',
+  'health.sleepMissing': 'この夜の睡眠データはまだありません',
 };

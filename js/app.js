@@ -5,7 +5,7 @@ import { openSpreadsheet, fetchEmail, ApiError } from './sheets.js';
 import { OPTIONS, MED_BY_CODE, newId, newDose } from './schema.js';
 import { createMedEditor, createIntensityPicker, intensityButtons, createHeadMap, medLabel, doseLabel, medDayLabel } from './widgets.js';
 import { t, getLang, setLang, initI18n, formatList, LANGS, dateLabel, clockLabel } from './i18n.js';
-import { localDate, daysCovered, monthStats, dayDiff, medDayOffset, hasTime } from './stats.js';
+import { addDays, localDate, daysCovered, monthStats, dayDiff, medDayOffset, hasTime } from './stats.js';
 import { createStatsView } from './statsview.js';
 import { createQuickFlow } from './quickflow.js';
 import { applyIcons, icon } from './icons.js';
@@ -555,13 +555,21 @@ function openForm(record, preset = {}, { focus = '' } = {}) {
   const w = weatherSummary(r);
   $('#form-weather').innerHTML = w ? `<strong>${escapeHtml(t('weather.title'))}</strong> ${escapeHtml(w)}` : '';
   $('#form-weather').hidden = !w;
-  const sleep = healthOn() ? health.sleepText(t, health.sleepBefore(r.start)) : '';
-  $('#form-health').innerHTML = sleep ? `<strong>${escapeHtml(t('health.sleepBefore'))}</strong> ${escapeHtml(sleep)}` : '';
-  $('#form-health').hidden = !sleep;
+  renderFormSleep();
   $('#btn-delete').hidden = !record;
   $('#form-error').hidden = true;
   openDialog($('#record-dialog'));
   if (focus) form.elements[focus]?.focus();
+}
+
+// 表單裡的「頭痛前一覺」：標出是哪一晚；那晚的資料還沒進來就直說
+function renderFormSleep() {
+  const sleep = healthOn() ? health.sleepBefore($('#record-form').elements.start.value) : null;
+  $('#form-health').hidden = !sleep;
+  if (!sleep) return;
+  const [from, to] = [addDays(sleep.date, -1), sleep.date].map((d) => dateLabel(new Date(`${d}T00:00`)));
+  const text = sleep.day ? health.sleepText(t, sleep.day) : t('health.sleepMissing');
+  $('#form-health').innerHTML = `<strong>${escapeHtml(t('health.sleepBefore', { from, to }))}</strong> ${escapeHtml(text)}`;
 }
 
 // 勾「忘了什麼時候結束」：結束時間停用（值先留著，取消勾選就回來），存檔時以勾選為準
@@ -1570,6 +1578,7 @@ function bindEvents() {
 
   $('#record-form').addEventListener('submit', submitForm);
   f.end_unknown.addEventListener('change', syncEndUnknown);
+  f.start.addEventListener('change', renderFormSleep);
   // 單選膠囊：點已選的那一個可以取消（radio 預設不能取消）
   $('#record-form').addEventListener('pointerdown', (e) => {
     const input = e.target.closest('label.chip')?.querySelector('input[type="radio"]');
