@@ -239,7 +239,7 @@ export default {
   'undo.deleted': 'Entry deleted',
   'undo.ended': 'End time saved',
   'undo.misTap': 'Tapped by mistake? Delete this',
-  'update.available': 'A new version is available.',
+  'update.available': 'A new version of the site is available.',
   'update.reload': 'Reload',
   'settings.groupMore': 'More',
   'settings.groupAbout': 'About',

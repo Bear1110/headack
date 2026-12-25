@@ -239,7 +239,7 @@ export default {
   'undo.deleted': '已删除这条记录',
   'undo.ended': '已记录结束时间',
   'undo.misTap': '误按了？删除这条',
-  'update.available': '有新版本可用。',
+  'update.available': '网站有新版本。',
   'update.reload': '刷新',
   'settings.groupMore': '其他',
   'settings.groupAbout': '关于',

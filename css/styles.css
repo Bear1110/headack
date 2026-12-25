@@ -129,7 +129,9 @@ h2 { font-size: 1rem; margin: 0 0 .5rem; }
 .banner {
   margin: 0; padding: .6rem var(--gutter); font-size: .9rem;
   background: var(--warning-bg); color: var(--warning-text);
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .5rem 1rem;
 }
+.banner[hidden] { display: none; }
 
 /* 示範模式橫幅：一直顯示，避免誤以為是自己的資料 */
 .demo-banner {
