@@ -62,3 +62,10 @@ test('只有日期的舊紀錄（匯入）不算待補資料', () => {
 test('沒有開始時間的壞資料不會進清單', () => {
   assert.deepEqual(filterRecords([done, { id: 'bad', start: '' }]).map((r) => r.id), ['a']);
 });
+
+test('忘了什麼時候結束：不算進行中、不算缺結束時間，但缺疼痛程度仍要補', () => {
+  const forgot = { ...ongoing, end_unknown: '1', intensity: 5 };
+  assert.equal(isOngoing(forgot, { now: NOW }), false);
+  assert.equal(needsDetails(forgot, { now: NOW }), false);
+  assert.equal(needsDetails({ ...forgot, intensity: null }, { now: NOW }), true);
+});

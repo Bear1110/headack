@@ -528,4 +528,8 @@ export default {
   'st.definitions': '頭痛日＝その日にかかる記録がある日（日をまたぐと両日、同じ日の複数件は 1 日）。服薬日＝薬を飲んだ記録の開始日。',
   'st.rateTooShort': '{n} 日分たまるまで月平均は表示しません。',
   'cal.legendRing': '枠＝7 以上',
+  'form.endUnknown': '終わったが、いつ終わったか忘れた',
+  'log.endUnknown': '終わったが、時刻は忘れた',
+  'list.endUnknown': '終了時刻不明',
+  'undo.endUnknown': '終了（時刻不明）として記録しました',
 };

@@ -15,7 +15,7 @@ export const SETTINGS_SHEET_ID = 1;
 export const RECORD_COLUMNS = [
   'id',
   'start',       // 開始時間
-  'end',         // 結束時間（空白 = 進行中）
+  'end',         // 結束時間（空白 = 進行中，或忘了記；已知忘了的見 end_unknown）
   'intensity',   // 疼痛程度 0–10
   'type',        // 頭痛類型代碼
   'locations',   // 疼痛位置代碼，以 ; 分隔
@@ -33,6 +33,7 @@ export const RECORD_COLUMNS = [
   'humidity_pct',        // 相對濕度
   'created_at',
   'updated_at',
+  'end_unknown', // '1' = 已經結束，但忘了什麼時候（end 一定是空白）。後來才加的，放最後：舊試算表會自動補在最右邊
 ];
 
 export const MULTI_FIELDS = ['locations', 'pain_quality', 'aura', 'symptoms', 'triggers'];
@@ -179,8 +180,11 @@ export function rowToRecord(row, headers) {
   return normalizeRecord(r);
 }
 
-// 結束早於開始（匯入或手動改表可能出現）：當作沒有結束時間，下游就不必各自防守
+// 整理成一致的樣子，下游就不必各自防守：
+// - 結束早於開始（匯入或手動改表可能出現）：當作沒有結束時間
+// - end_unknown 只會是 '1' 或 ''（手動改表可能填 TRUE、1）；有結束時間就以時間為準
 export function normalizeRecord(r) {
-  if (r.end && r.start && r.end < r.start) return { ...r, end: '' };
-  return r;
+  const end = r.end && r.start && r.end < r.start ? '' : r.end;
+  const unknown = !end && ['1', 'true'].includes(String(r.end_unknown ?? '').trim().toLowerCase());
+  return { ...r, end, end_unknown: unknown ? '1' : '' };
 }

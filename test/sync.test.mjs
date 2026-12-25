@@ -8,8 +8,7 @@ import { Spreadsheet } from '../js/sheets.js';
 import { RECORD_COLUMNS } from '../js/schema.js';
 
 // ---------- 假的試算表：只實作 store / sheets 會用到的 values API ----------
-function fakeSheets() {
-  const rows = [[...RECORD_COLUMNS]];
+function fakeSheets(rows = [[...RECORD_COLUMNS]]) {
   const cell = (ref) => {
     const [, col, row] = ref.match(/^([A-Z]+)(\d+)$/);
     return { col: [...col].reduce((n, c) => n * 26 + c.charCodeAt(0) - 64, 0) - 1, row: Number(row) - 1 };
@@ -137,4 +136,37 @@ test('上次成功同步時間：成功才更新；失敗時保留上次的時�
     s.clearLocal(); // 登出：一併忘掉
     assert.equal(s.getLastSync(), null);
   });
+});
+
+test('舊試算表沒有 end_unknown：只在最右邊補標題，既有的列與使用者自己加的欄位都不變', async () => {
+  const old = RECORD_COLUMNS.filter((c) => c !== 'end_unknown');
+  const cells = { id: 'old1', start: '2026-09-01T08:00', end: '', intensity: 5, notes: '舊紀錄', updated_at: T(0) };
+  const header = [...old, '我的欄位'];
+  const row = header.map((h) => (h === '我的欄位' ? '自己寫的' : cells[h] ?? ''));
+  const rows = fakeSheets([[...header], [...row]]);
+  const sheet = new Spreadsheet('sid', { 0: 'records' });
+  const a = await device('mig');
+  await a((s) => s.sync(sheet, 'tok'));
+  assert.deepEqual(rows[0], [...header, 'end_unknown']);
+  assert.deepEqual(rows[1], row, '只是打開、同步，不改既有的列');
+  await a((s) => { s.saveRecord({ ...s.getRecords()[0], end_unknown: '1', updated_at: T(1) }, { isNew: false }); return s.sync(sheet, 'tok'); });
+  assert.equal(rows[1][header.indexOf('我的欄位')], '自己寫的');
+  assert.equal(rows[1][header.length], '1');
+  assert.equal(a((s) => s.getRecords()[0].end_unknown), '1');
+});
+
+test('一台補了結束時間、另一台標「忘了」：以時間為準', async () => {
+  for (const [tEnd, tForgot] of [[T(30), T(31)], [T(31), T(30)]]) {
+    const rows = fakeSheets();
+    const sheet = new Spreadsheet('sid', { 0: 'records' });
+    const a = await device(`ea${tEnd}`);
+    const b = await device(`eb${tEnd}`);
+    await a((s) => { s.saveRecord({ ...base }, { isNew: true }); return s.sync(sheet, 'tok'); });
+    await b((s) => s.sync(sheet, 'tok'));
+    await a((s) => { s.saveRecord({ ...s.getRecords()[0], end: '2026-10-06T09:00', updated_at: tEnd }, { isNew: false }); return s.sync(sheet, 'tok'); });
+    await b((s) => { s.saveRecord({ ...s.getRecords()[0], end_unknown: '1', updated_at: tForgot }, { isNew: false }); return s.sync(sheet, 'tok'); });
+    const row = Object.fromEntries(RECORD_COLUMNS.map((c, i) => [c, rows[1][i]]));
+    assert.equal(row.end, '2026-10-06T09:00');
+    assert.equal(row.end_unknown, '');
+  }
 });

@@ -528,4 +528,8 @@ export default {
   'st.definitions': '头痛天数＝当天有任何头痛记录（跨夜算两天，同一天多条只算一天）；用药天数＝有服药的记录开始那天。',
   'st.rateTooShort': '涵盖未满 {n} 天，先不算每月平均。',
   'cal.legendRing': '外框＝7 分以上',
+  'form.endUnknown': '已经结束，但忘了什么时候',
+  'log.endUnknown': '已经结束，忘了什么时候',
+  'list.endUnknown': '结束时间不明',
+  'undo.endUnknown': '已标为结束，时间不明',
 };

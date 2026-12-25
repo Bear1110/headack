@@ -21,6 +21,7 @@ function entryLine(r, includeNotes) {
   const sameDay = r.end && r.end.slice(0, 10) === r.start.slice(0, 10);
   const parts = [`${r.start.replace('T', ' ')}${r.end ? `-${sameDay ? r.end.slice(11) : r.end.replace('T', ' ')}` : ''}`];
   const add = (key, value) => { if (value !== '' && value != null) parts.push(`${key}=${value}`); };
+  if (r.end_unknown) add('end', 'unknown');
   add('pain', Number.isFinite(r.intensity) ? r.intensity : '');
   add('type', r.type);
   add('loc', r.locations?.join(','));

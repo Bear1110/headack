@@ -3,7 +3,7 @@
 import { APP_PROPERTY } from './config.js';
 import {
   RECORD_COLUMNS, RECORDS_SHEET_ID, SETTINGS_SHEET_ID, SCHEMA_VERSION,
-  recordToRow, rowToRecord,
+  normalizeRecord, recordToRow, rowToRecord,
 } from './schema.js';
 
 const SHEETS = 'https://sheets.googleapis.com/v4/spreadsheets';
@@ -201,7 +201,7 @@ export class Spreadsheet {
       const range = `${this.recordsRange}!A${rowIndex + 1}`;
       await api(token, `${SHEETS}/${this.id}/values/${encodeURIComponent(range)}?valueInputOption=RAW`, {
         method: 'PUT',
-        body: { values: [recordToRow(merged, this.headers)] },
+        body: { values: [recordToRow(normalizeRecord(merged), this.headers)] },
       });
       return lost ? 'stale' : 'ok';
     }

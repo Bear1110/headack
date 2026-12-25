@@ -174,6 +174,39 @@ await check('主題：沒選過預設深色（即使系統是淺色）；選「�
   await close();
 });
 
+await check('忘了什麼時候結束：卡片一按就不再進行中、可復原；表單勾選可取消、存檔後還在', async () => {
+  const start = records.find((r) => r.id === 'fx-ongoing');
+  const { page, errors, close } = await open({ records: [start], onboarding: 'done' });
+  const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('hl.records'))[0]);
+  await page.click('[data-action="end-unknown"]');
+  assert.equal(await page.locator('#ongoing .card').count(), 0);
+  assert.equal((await saved()).end_unknown, '1');
+  assert.equal((await saved()).end, '');
+  await page.locator('.toast button, #toast button').first().click();
+  assert.equal(await page.locator('#ongoing .card').count(), 1, '復原後回到進行中');
+  assert.ok(!(await saved()).end_unknown);
+
+  await nav(page, 'list');
+  await page.click('#record-list [data-id]');
+  const box = page.locator('#record-form [name="end_unknown"]');
+  const end = page.locator('#record-form [name="end"]');
+  await end.fill('2099-01-01T10:00');
+  await box.check();
+  assert.ok(await end.isDisabled());
+  await box.uncheck();
+  assert.equal(await end.inputValue(), '2099-01-01T10:00', '取消勾選，剛剛填的時間還在');
+  await box.check();
+  await page.locator('#record-form').evaluate((f) => f.requestSubmit());
+  assert.equal((await saved()).end_unknown, '1');
+  assert.equal((await saved()).end, '');
+  assert.match(await page.textContent('#record-list'), /結束時間不明/);
+  await page.click('#record-list [data-id]');
+  assert.ok(await box.isChecked(), '重新打開還是勾著');
+  assert.deepEqual(errors, []);
+  await page.screenshot({ path: process.env.SHOT_FORM ?? '/dev/null', type: 'png' });
+  await close();
+});
+
 await browser.close();
 stop();
 console.log(results.join('\n'));

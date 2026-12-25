@@ -463,14 +463,15 @@ function setIntensity(id, value) {
   save({ ...r, intensity: r.intensity === value ? null : value }, false);
 }
 
-function endRecord(id) {
+// unknown：已經結束，但忘了什麼時候（不猜時間）
+function endRecord(id, { unknown = false } = {}) {
   const r = store.getRecords().find((x) => x.id === id);
   if (!r) return;
   buzz();
-  save({ ...r, end: nowLocal() }, false, { quiet: true });
+  save({ ...r, ...(unknown ? { end: '', end_unknown: '1' } : { end: nowLocal() }) }, false, { quiet: true });
   // 有吃藥但還沒填效果：結束當下最記得，問一題就好；否則提供「復原」（避免誤觸）
   if (r.meds?.length && !r.med_effect) quickFlow.open(id, 'end');
-  else toast(t('undo.ended'), 6000, { label: t('undo.undo'), run: () => save({ ...r }, false, { quiet: true }) });
+  else toast(t(unknown ? 'undo.endUnknown' : 'undo.ended'), 6000, { label: t('undo.undo'), run: () => save({ ...r }, false, { quiet: true }) });
 }
 
 // 進行中卡片上的「吃了 X」：一鍵記下用藥（用量 1、時間是現在），同一種藥再按一次就是再吃一次。
@@ -526,6 +527,8 @@ function openForm(record, preset = {}, { focus = '' } = {}) {
   $('#form-title').textContent = t(record ? 'form.titleEdit' : 'form.titleNew');
   form.elements.start.value = r.start || '';
   form.elements.end.value = r.end || '';
+  form.elements.end_unknown.checked = !!r.end_unknown;
+  syncEndUnknown();
   intensityPicker.set(r.intensity); // 沒點就維持原值（包含未記錄的 null），不會被預設值蓋掉
   for (const field of ['type', 'med_effect']) {
     form.querySelectorAll(`input[name="${field}"]`).forEach((el) => { el.checked = el.value === r[field]; });
@@ -549,11 +552,19 @@ function openForm(record, preset = {}, { focus = '' } = {}) {
   if (focus) form.elements[focus]?.focus();
 }
 
+// 勾「忘了什麼時候結束」：結束時間停用（值先留著，取消勾選就回來），存檔時以勾選為準
+function syncEndUnknown() {
+  const f = $('#record-form').elements;
+  f.end.disabled = f.end_unknown.checked;
+}
+
 function submitForm(e) {
   e.preventDefault();
   const form = $('#record-form');
   const f = form.elements;
-  if (f.end.value && f.end.value < f.start.value) {
+  const endUnknown = f.end_unknown.checked;
+  const end = endUnknown ? '' : f.end.value;
+  if (end && end < f.start.value) {
     $('#form-error').textContent = t('form.endBeforeStart');
     $('#form-error').hidden = false;
     return;
@@ -562,7 +573,8 @@ function submitForm(e) {
   const record = {
     ...(editing ?? { id: newId() }),
     start: f.start.value,
-    end: f.end.value,
+    end,
+    end_unknown: endUnknown ? '1' : '',
     intensity: intensityPicker.get(),
     type: form.querySelector('input[name="type"]:checked')?.value ?? '',
     pain_quality: checked('pain_quality'),
@@ -855,6 +867,7 @@ function renderOngoing() {
     : `<button class="btn" data-action="end">${t('log.end')}</button>
         <button class="btn ghost" data-action="details">${t('log.details')}</button>`}
       </div>
+      <button type="button" class="link-btn" data-action="end-unknown">${t('log.endUnknown')}</button>
     </div>`;
   }).join('');
 }
@@ -864,7 +877,7 @@ const STALE_HOURS = 12; // 超過這麼久還在「進行中」就提醒確認
 // 新增用藥時要不要預填「現在」：比 isOngoing 嚴格，開始超過 STALE_HOURS 多半是補記，現在的時間反而是錯的
 function isLive(r) {
   const age = Date.now() - new Date(r.start);
-  return !r.end && age >= 0 && age < STALE_HOURS * 3600 * 1000;
+  return !r.end && !r.end_unknown && age >= 0 && age < STALE_HOURS * 3600 * 1000;
 }
 
 // 一次用藥的顯示文字：藥名、用量、服藥時間（不是發作當天吃的，前面加「隔天」等）
@@ -873,10 +886,13 @@ function medText(m, start) {
   return [medLabel(t, m), doseLabel(t, m), n ? medDayLabel(t, n, start.slice(0, 10)) : '', m.at ? clockLabel(new Date(m.at)) : ''].filter(Boolean).join(' ');
 }
 
+// 持續時間；忘了什麼時候結束就明說，不留空讓人以為漏了
+const durText = (r) => (r.end ? formatDuration(r.start, r.end) : r.end_unknown ? t('list.endUnknown') : '');
+
 // 列表與匯入預覽共用的一行摘要
 function recordSummary(r) {
   return [
-    r.end ? formatDuration(r.start, r.end) : t(isOngoing(r) ? 'list.ongoing' : 'list.noEnd'),
+    durText(r) || t(isOngoing(r) ? 'list.ongoing' : 'list.noEnd'),
     r.type ? t(`opt.type.${r.type}`) : '',
     r.meds?.length ? formatList(r.meds.map((m) => [medLabel(t, m), doseLabel(t, m)].filter(Boolean).join(' '))) : '',
     hasWeather(r) ? `${r.pressure_hpa} hPa${r.pressure_change_24h != null ? ` (${r.pressure_change_24h > 0 ? '+' : ''}${r.pressure_change_24h})` : ''}` : '',
@@ -987,7 +1003,7 @@ function recordFacts(r) {
   return {
     date: dateLabel(d),
     time: hasTime(r.start) ? clockLabel(d) : '',
-    dur: r.end ? formatDuration(r.start, r.end) : '',
+    dur: durText(r),
     level: Number.isFinite(r.intensity) ? Math.min(10, Math.max(0, r.intensity)) : null,
     badges: [
       isOngoing(r) && { cls: 'ongoing', text: t('list.ongoing') },
@@ -1467,7 +1483,7 @@ function bindEvents() {
     // 發作進行中才預填現在；補記過去的留空
     makeDose: (code) => newDose(code, {
       intensity: intensityPicker.get(),
-      at: isLive({ start: f.start.value, end: f.end.value }) ? nowLocal() : '',
+      at: isLive({ start: f.start.value, end: f.end.value, end_unknown: f.end_unknown.checked }) ? nowLocal() : '',
     }),
     getStart: () => f.start.value,
   });
@@ -1493,6 +1509,7 @@ function bindEvents() {
     const id = btn.closest('[data-id]').dataset.id;
     if (btn.dataset.intensity) setIntensity(id, Number(btn.dataset.intensity));
     else if (btn.dataset.action === 'end') endRecord(id);
+    else if (btn.dataset.action === 'end-unknown') endRecord(id, { unknown: true });
     else if (btn.dataset.action === 'med') takeMed(id, btn.dataset.value);
     else openForm(store.getRecords().find((r) => r.id === id), {}, { focus: btn.dataset.action === 'end-at' ? 'end' : '' });
   });
@@ -1530,6 +1547,7 @@ function bindEvents() {
   });
 
   $('#record-form').addEventListener('submit', submitForm);
+  f.end_unknown.addEventListener('change', syncEndUnknown);
   // 單選膠囊：點已選的那一個可以取消（radio 預設不能取消）
   $('#record-form').addEventListener('pointerdown', (e) => {
     const input = e.target.closest('label.chip')?.querySelector('input[type="radio"]');

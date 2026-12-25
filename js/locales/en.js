@@ -528,4 +528,8 @@ export default {
   'st.definitions': 'Headache day = any entry touches that day (overnight counts both days; several entries on one day count once). Medication day = the day an entry with medication started.',
   'st.rateTooShort': 'Monthly averages appear once at least {n} days are covered.',
   'cal.legendRing': 'Ring = 7 or more',
+  'form.endUnknown': 'It\'s over, but I forgot when it ended',
+  'log.endUnknown': 'It\'s over, but I forgot when',
+  'list.endUnknown': 'End time unknown',
+  'undo.endUnknown': 'Marked as over, end time unknown',
 };

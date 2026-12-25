@@ -4,7 +4,7 @@
 // 本網站不會把使用者的資料送給任何 AI：提示詞裡只有格式說明，資料由使用者自己貼到 AI。
 // 解析刻意寬鬆：允許 ```json 圍欄、前後說明文字、各語言的選項名稱。
 
-import { OPTIONS, MEDS, MED_TIMINGS, LOCATIONS, newId } from './schema.js';
+import { OPTIONS, MEDS, MED_TIMINGS, LOCATIONS, newId, normalizeRecord } from './schema.js';
 import { hasTime } from './stats.js';
 import en from './locales/en.js';
 import zhTW from './locales/zh-TW.js';
@@ -184,7 +184,7 @@ function weatherFields(raw) {
 // ---------- 匯出 ----------
 
 // 匯出格式與匯入格式相同，可直接匯回本網站，或交給 AI / 其他工具使用
-const EXPORT_FIELDS = ['start', 'end', 'intensity', 'type', 'locations', 'pain_quality', 'aura', 'symptoms', 'meds', 'med_effect', 'triggers', 'notes', ...WEATHER_FIELDS, 'created_at', 'updated_at'];
+const EXPORT_FIELDS = ['start', 'end', 'end_unknown', 'intensity', 'type', 'locations', 'pain_quality', 'aura', 'symptoms', 'meds', 'med_effect', 'triggers', 'notes', ...WEATHER_FIELDS, 'created_at', 'updated_at'];
 export function buildExport(records) {
   const list = [...records]
     .sort((a, b) => (a.start || '').localeCompare(b.start || ''))
@@ -242,10 +242,10 @@ function normalize(raw) {
   const notes = [String(raw.notes ?? '').trim(), ...extraNotes].filter(Boolean).join('; ');
 
   return {
-    record: {
-      id: newId(), start, end, intensity, type, locations, pain_quality, aura, symptoms, meds, med_effect, triggers: [...triggers], notes,
+    record: normalizeRecord({
+      id: newId(), start, end, end_unknown: raw.end_unknown, intensity, type, locations, pain_quality, aura, symptoms, meds, med_effect, triggers: [...triggers], notes,
       ...weatherFields(raw),
-    },
+    }),
   };
 }
 

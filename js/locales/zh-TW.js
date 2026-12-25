@@ -528,4 +528,8 @@ export default {
   'st.definitions': '頭痛天數＝當天有任何頭痛紀錄（跨夜算兩天，同一天多筆只算一天）；用藥天數＝有吃藥的紀錄開始那天。',
   'st.rateTooShort': '涵蓋未滿 {n} 天，先不算每月平均。',
   'cal.legendRing': '外框＝7 分以上',
+  'form.endUnknown': '已經結束，但忘了什麼時候',
+  'log.endUnknown': '已經結束，忘了什麼時候',
+  'list.endUnknown': '結束時間不明',
+  'undo.endUnknown': '已標為結束，時間不明',
 };
