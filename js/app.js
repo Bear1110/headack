@@ -984,9 +984,6 @@ function renderListFilters(all) {
   $('#list-filters').hidden = !all.length;
 }
 
-// 桌機（列表在右欄、夠寬）用有表頭的表格，好掃描；手機用一欄卡片
-const wideList = matchMedia('(min-width: 900px)');
-
 function renderList() {
   const all = store.getRecords();
   renderListFilters(all);
@@ -1008,77 +1005,45 @@ function renderList() {
   const more = rest > 0 ? `<button type="button" class="btn ghost wide list-more" data-more>${escapeHtml(t('list.more', { n: rest }))}</button>` : '';
   const count = `<p class="muted small list-count">${escapeHtml(t('list.count', { n: list.length, total: all.length }))}</p>`;
   let lastMonth = '';
-  const monthHeader = (r, wrap) => {
+  const monthHeader = (r) => {
     const ym = r.start.slice(0, 7);
     if (!byDate || ym === lastMonth) return '';
     lastMonth = ym;
-    return wrap(escapeHtml(monthFmt.format(new Date(`${ym}-01T00:00`))));
+    return `<li class="list-month">${escapeHtml(monthFmt.format(new Date(`${ym}-01T00:00`)))}</li>`;
   };
-  if (wideList.matches) {
-    const rows = shown.map((r) => monthHeader(r, (m) => `<tr class="list-month"><th colspan="6" scope="colgroup">${m}</th></tr>`) + recordRowHtml(r)).join('');
-    box.innerHTML = `${count}<table class="record-table">
-      <thead><tr>${['colWhen', 'colIntensity', 'colDuration', 'colType', 'colMeds', 'colFlags'].map((k) => `<th scope="col">${escapeHtml(t(`list.${k}`))}</th>`).join('')}</tr></thead>
-      <tbody>${rows}</tbody></table>${more}`;
-  } else {
-    const items = shown.map((r) => monthHeader(r, (m) => `<li class="list-month">${m}</li>`) + recordItemHtml(r, { showType })).join('');
-    box.innerHTML = `${count}<ul class="record-list">${items}</ul>${more}`;
-  }
+  const items = shown.map((r) => monthHeader(r) + recordItemHtml(r, { showType })).join('');
+  box.innerHTML = `${count}<ul class="record-list">${items}</ul>${more}`;
 }
 
-// 清單卡片與桌機表格共用：日期、時間（未知時省略）、持續時間、疼痛程度，與幾個標記
 const PRESSURE_DROP = -5;
-function recordFacts(r) {
-  const d = new Date(r.start);
-  const drop = Number.isFinite(r.pressure_change_24h) && r.pressure_change_24h <= PRESSURE_DROP;
-  return {
-    date: dateLabel(d),
-    time: hasTime(r.start) ? clockLabel(d) : '',
-    dur: durText(r),
-    level: Number.isFinite(r.intensity) ? Math.min(10, Math.max(0, r.intensity)) : null,
-    badges: [
-      isOngoing(r) && { cls: 'ongoing', text: t('list.ongoing') },
-      r.aura?.length && { cls: 'aura', icon: 'aura', text: t('list.auraBadge') },
-      needsDetails(r) && { cls: 'incomplete', icon: 'edit', text: t('list.flag.incomplete') },
-      drop && { cls: 'pressure', icon: 'weather', text: t('list.pressureDrop', { d: Math.abs(r.pressure_change_24h) }) },
-    ].filter(Boolean),
-  };
-}
-const intensityHtml = (level) => `<span class="intensity ${level == null ? 'none' : `i${level}`}" ${level == null ? `title="${escapeHtml(t('cal.legendUnknown'))}"` : ''}>${level ?? '–'}</span>`;
-
-// 桌機表格的一列（整列可點、可用鍵盤 Enter 打開）
-function recordRowHtml(r) {
-  const f = recordFacts(r);
-  return `<tr class="record-row" data-id="${escapeHtml(r.id)}" tabindex="0">
-    <td><span class="record-date">${escapeHtml(f.date)}</span> ${f.time ? `<span class="muted">${escapeHtml(f.time)}</span>` : ''}</td>
-    <td>${intensityHtml(f.level)}</td>
-    <td>${escapeHtml(f.dur)}</td>
-    <td>${escapeHtml(r.type ? t(`opt.type.${r.type}`) : '')}</td>
-    <td>${escapeHtml(formatList((r.meds ?? []).map((m) => medText(m, r.start))))}</td>
-    <td>${escapeHtml(formatList(f.badges.map((x) => x.text)))}</td>
-  </tr>`;
-}
-
 // 列表與日曆共用的一列：
 // - 左：疼痛程度色塊（掃視時的錨點）
 // - 主行：日期、時間（未知時省略）、持續時間
 // - 膠囊：進行中、用藥、類型（只有使用者紀錄裡有兩種以上類型時才顯示）、其他標記
 // showType 由呼叫端依整體紀錄決定
 function recordItemHtml(r, { showType = false } = {}) {
-  const f = recordFacts(r);
-  const tag = (cls, content) => `<span class="tag ${cls}">${content}</span>`;
+  const d = new Date(r.start);
+  const time = hasTime(r.start) ? clockLabel(d) : '';
+  const dur = durText(r);
+  const level = Number.isFinite(r.intensity) ? Math.min(10, Math.max(0, r.intensity)) : null;
+  const drop = Number.isFinite(r.pressure_change_24h) && r.pressure_change_24h <= PRESSURE_DROP;
+  const tag = (cls, text, ic) => `<span class="tag ${cls}">${ic ? icon(ic) : ''}${escapeHtml(text)}</span>`;
   const tags = [
-    ...f.badges.map((x) => tag(x.cls, `${x.icon ? icon(x.icon) : ''}${escapeHtml(x.text)}`)),
-    ...(r.meds ?? []).map((m) => tag('med', `${icon('pill')}${escapeHtml(medText(m, r.start))}`)),
-    showType && r.type && r.type !== 'unknown' ? tag('type', escapeHtml(t(`opt.type.${r.type}`))) : '',
+    isOngoing(r) && tag('ongoing', t('list.ongoing')),
+    r.aura?.length && tag('aura', t('list.auraBadge'), 'aura'),
+    needsDetails(r) && tag('incomplete', t('list.flag.incomplete'), 'edit'),
+    drop && tag('pressure', t('list.pressureDrop', { d: Math.abs(r.pressure_change_24h) }), 'weather'),
+    ...(r.meds ?? []).map((m) => tag('med', medText(m, r.start), 'pill')),
+    showType && r.type && r.type !== 'unknown' && tag('type', t(`opt.type.${r.type}`)),
   ].filter(Boolean).join('');
   return `
-    <li class="record" data-id="${escapeHtml(r.id)}">
-      ${intensityHtml(f.level)}
+    <li class="record" data-id="${escapeHtml(r.id)}" tabindex="0">
+      <span class="intensity ${level == null ? 'none' : `i${level}`}" ${level == null ? `title="${escapeHtml(t('cal.legendUnknown'))}"` : ''}>${level ?? '–'}</span>
       <div class="record-main">
         <div class="record-head">
-          <span class="record-date">${escapeHtml(f.date)}</span>
-          ${f.time ? `<span class="record-time">${escapeHtml(f.time)}</span>` : ''}
-          ${f.dur ? `<span class="record-dur">${escapeHtml(f.dur)}</span>` : ''}
+          <span class="record-date">${escapeHtml(dateLabel(d))}</span>
+          ${time ? `<span class="record-time">${escapeHtml(time)}</span>` : ''}
+          ${dur ? `<span class="record-dur">${escapeHtml(dur)}</span>` : ''}
         </div>
         ${tags ? `<div class="record-tags">${tags}</div>` : ''}
       </div>
@@ -1389,7 +1354,7 @@ const isStandalone = () => matchMedia('(display-mode: standalone)').matches || n
 const isIOS = () => /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 
 function renderInstall() {
-  $('#btn-install').hidden = isStandalone();
+  $('#install-row').hidden = isStandalone();
 }
 
 async function install() {
@@ -1559,7 +1524,6 @@ function bindEvents() {
     listFilter.sort = e.target.value;
     listChanged();
   });
-  wideList.addEventListener('change', renderList);
   $('#record-list').addEventListener('click', (e) => {
     if (e.target.closest('[data-more]')) {
       listLimit += LIST_STEP;
@@ -1568,13 +1532,14 @@ function bindEvents() {
     const row = e.target.closest('[data-id]');
     if (row) openForm(store.getRecords().find((r) => r.id === row.dataset.id));
   });
-  $('#record-list').addEventListener('keydown', (e) => {
-    const row = e.target.closest('tr[data-id]');
-    if (row && (e.key === 'Enter' || e.key === ' ')) {
+  // 清單與日曆明細的紀錄卡片：鍵盤 Enter／空白鍵打開，跟滑鼠點同一條路
+  for (const box of [$('#record-list'), $('#view-calendar')]) {
+    box.addEventListener('keydown', (e) => {
+      if (!e.target.matches('.record[data-id]') || (e.key !== 'Enter' && e.key !== ' ')) return;
       e.preventDefault();
-      row.click(); // 跟滑鼠點同一條路
-    }
-  });
+      e.target.click();
+    });
+  }
 
   $('#record-form').addEventListener('submit', submitForm);
   f.end_unknown.addEventListener('change', syncEndUnknown);

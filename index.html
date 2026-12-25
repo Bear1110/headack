@@ -71,8 +71,6 @@
       <button data-view="settings"><span class="nav-icon" data-icon="settings"></span><span data-i18n="nav.settings">Settings</span></button>
     </nav>
     <div class="top-actions">
-      <!-- 加到主畫面／安裝：已安裝（從主畫面開啟）時隱藏 -->
-      <button type="button" id="btn-install" class="icon-btn-top" hidden data-i18n-attr="aria-label:install.button,title:install.button"><span data-icon="install"></span></button>
     <div class="sync">
       <span id="sync-status" class="sync-status"></span>
       <button id="btn-signin" class="btn small" hidden data-i18n="auth.signIn">Sign in with Google</button>
@@ -242,6 +240,14 @@
             <button type="button" role="radio" data-theme-choice="light" data-i18n="settings.themeLight"></button>
             <button type="button" role="radio" data-theme-choice="dark" data-i18n="settings.themeDark"></button>
           </div>
+        </div>
+        <!-- 已安裝（從主畫面開啟）時隱藏 -->
+        <div id="install-row" class="set-row" hidden>
+          <div class="set-text">
+            <h2 class="card-title"><span data-icon="install"></span><span data-i18n="install.button"></span></h2>
+            <p class="muted small" data-i18n="install.desc"></p>
+          </div>
+          <button type="button" id="btn-install" class="btn ghost small" data-i18n="install.action"></button>
         </div>
       </div>
 

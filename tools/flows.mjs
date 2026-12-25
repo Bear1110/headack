@@ -100,12 +100,28 @@ await check('首頁摘要卡：本月頭痛→日曆、本月用藥→統計、�
   await close();
 });
 
-await check('桌機清單是有表頭的表格，Enter 可打開那一筆', async () => {
+await check('桌機清單是跟日曆一樣的卡片：不撐出版面、Enter 可打開那一筆', async () => {
   const { page, errors, close } = await open({ records, onboarding: 'done' }, { width: 1440 });
-  assert.equal(await page.locator('#record-list table thead th').count(), 6);
-  await page.focus('#record-list tr.record-row');
+  assert.ok(await page.locator('#record-list .record .tag.med').count() > 0);
+  for (const width of [900, 1024, 1440]) {
+    await page.setViewportSize({ width, height: 800 });
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${width}px 左右捲動`);
+  }
+  if (process.env.SHOT_LIST) await page.screenshot({ path: process.env.SHOT_LIST });
+  await page.focus('#record-list .record');
   await page.keyboard.press('Enter');
-  await page.waitForSelector('#form-dialog[open], dialog[open]');
+  await page.waitForSelector('#record-dialog[open]');
+  assert.deepEqual(errors, []);
+  await close();
+});
+
+await check('加到主畫面在設定裡，標題列沒有', async () => {
+  const { page, errors, close } = await open({ records, onboarding: 'done' }, { width: 1440 });
+  assert.equal(await page.locator('.topbar #btn-install').count(), 0);
+  await nav(page, 'settings');
+  if (process.env.SHOT_INSTALL) await page.locator('.set-list:has(#install-row)').screenshot({ path: process.env.SHOT_INSTALL });
+  await page.click('#btn-install');
+  await page.waitForSelector('#install-dialog[open]');
   assert.deepEqual(errors, []);
   await close();
 });

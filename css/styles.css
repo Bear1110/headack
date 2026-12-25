@@ -117,12 +117,6 @@ h2 { font-size: 1rem; margin: 0 0 .5rem; }
 #btn-signin.reconnect[hidden] { display: none; }
 #btn-signin.reconnect .icon { width: 22px; height: 22px; }
 
-.icon-btn-top {
-  appearance: none; flex: none; display: inline-grid; place-items: center; cursor: pointer;
-  width: 36px; height: 36px; border-radius: 50%; border: 1px solid var(--primary); background: transparent; color: var(--primary);
-}
-.icon-btn-top[hidden] { display: none; }
-.icon-btn-top .icon { width: 19px; height: 19px; }
 .install-steps { margin: .5rem 0 0; padding-inline-start: 1.4rem; display: flex; flex-direction: column; gap: .6rem; line-height: 1.6; }
 .install-steps .icon { vertical-align: -0.25em; color: var(--primary); }
 
@@ -291,16 +285,6 @@ body[data-view="settings"] #view-settings { display: flex; }
 .list-sort select { min-height: var(--tap); width: auto; max-width: 100%; }
 .list-count { margin: 0 0 .5rem; }
 
-/* 桌機清單：有表頭的表格 */
-.record-table { width: 100%; border-collapse: collapse; font-size: .9rem; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
-.record-table th, .record-table td { padding: .55rem .75rem; text-align: start; border-bottom: 1px solid var(--border); vertical-align: middle; }
-.record-table thead th { font-size: .8rem; color: var(--text-secondary); font-weight: 600; background: var(--raised); position: sticky; top: 0; }
-.record-table .list-month th { font-size: .85rem; color: var(--muted); background: var(--bg); }
-.record-row { cursor: pointer; }
-.record-row td:nth-child(-n+4) { white-space: nowrap; } /* 日期、疼痛、持續、類型不折行；用藥與標記可折 */
-.record-row:focus-visible { outline-offset: -2px; } /* 外框畫在列裡面（表格邊框會蓋住外面） */
-@media (hover: hover) { .record-row:hover { background: var(--raised); } }
-.record-table .intensity { width: 32px; height: 32px; font-size: .85rem; }
 .record-main .small { overflow-wrap: anywhere; }
 .intensity.none { background: var(--bg); color: var(--muted); border: 1px dashed var(--border); }
 .intensity {
@@ -1009,7 +993,6 @@ body[data-view="list"] .fab { display: grid; place-items: center; }
 
 /* 觸控裝置：主要可點的東西至少 44×44 */
 @media (pointer: coarse) {
-  .icon-btn-top { width: var(--tap); height: var(--tap); }
   .btn.small, .chip-toggle, .chip-btn, .chip > span, .link-btn:not(.cal-month-link) { min-height: var(--tap); }
   .link-btn:not(.cal-month-link) { display: inline-flex; align-items: center; } /* 年檢視的月份標題要維持緊湊 */
   .table-view summary { min-height: var(--tap); }
