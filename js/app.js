@@ -10,7 +10,7 @@ import { createStatsView } from './statsview.js';
 import { createQuickFlow } from './quickflow.js';
 import { applyIcons, icon } from './icons.js';
 import { APP_VERSION } from './version.js';
-import { watchForUpdate } from './update.js';
+import { updateNow, watchForUpdate } from './update.js';
 import { initTabbar, expandTabbar } from './tabbar.js';
 import { renderCalendar as calendarHtml } from './calendar.js';
 import * as weather from './weather.js';
@@ -863,9 +863,14 @@ function renderSync() {
   banner.hidden = !msg;
 }
 
+const updateUI = {
+  ask: () => { updateReady = true; renderSync(); },
+  save: () => store.whenIdle(), // 同步到一半重新整理的話，剛送出的新紀錄會再送一次，試算表多一列
+};
+
 function drawUpdateBanner(banner) {
   banner.innerHTML = `<span>${escapeHtml(t('update.available'))}</span><button type="button" class="btn small" id="btn-update-reload">${escapeHtml(t('update.reload'))}</button>`;
-  banner.querySelector('#btn-update-reload').addEventListener('click', () => location.reload());
+  banner.querySelector('#btn-update-reload').addEventListener('click', (e) => { e.target.disabled = true; updateNow(updateUI); });
   banner.hidden = false;
 }
 
@@ -1675,8 +1680,8 @@ async function init() {
   await initI18n();
   $('#lang-select').value = getLang();
   refreshLanguage();
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch((e) => console.warn('SW', e));
-  watchForUpdate({ ask: () => { updateReady = true; renderSync(); } }); // store.js 每次都直接寫 localStorage：不用先存
+  const { build } = document.documentElement.dataset; // 只有發布的網站有（tools/build.mjs）；本機直接開原始檔不用 service worker
+  if (build && 'serviceWorker' in navigator) watchForUpdate({ build, ...updateUI }).catch((e) => console.warn('SW', e));
   try {
     await auth.initAuth();
     authReady = true;

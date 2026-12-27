@@ -1,0 +1,48 @@
+# 每次 push 或 PR：跑測試、產生要發布的網站（tools/build.mjs）。推到 main 而且測試通過才發布到 GitHub Pages。
+# 公開 repo 的 Actions 免費。Settings → Pages 的 Source 要選「GitHub Actions」。
+name: Test and deploy
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+# 同一個分支一次只跑一個，照推送順序發布；連續推送時跳過中間的，只做最新的
+concurrency:
+  group: site-${{ github.ref }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: npm ci
+      - name: Unit tests
+        run: node --test
+      - name: Locale check
+        run: node tools/check-locales.mjs
+      - run: npm run build
+      - uses: actions/upload-pages-artifact@v5
+        if: github.event_name == 'push'
+        with:
+          path: dist
+
+  deploy:
+    needs: build
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5

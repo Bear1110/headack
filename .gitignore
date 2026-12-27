@@ -3,5 +3,8 @@ Thumbs.db
 node_modules/
 .vscode/
 
+# tools/build.mjs 的輸出
+dist/
+
 # 本機 debug 資料（可能含個人健康資料，絕不 commit）
 headache-log-*.json

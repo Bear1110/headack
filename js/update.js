@@ -1,16 +1,9 @@
-// 偵測網站有新部署，讓還開著舊版的分頁（尤其是加到主畫面、從背景叫回來的時候）換成新版。
-// 載入時記下首頁的 ETag（沒有就用 Last-Modified），之後每次回到前景再問一次，不一樣就代表網站已更新。
-// 有新版時：沒在填東西就直接重新整理（使用者不用做任何事）；正在填就呼叫 ask() 顯示提醒條，
-// 等使用者自己按「重新整理」，下次回到前景時如果已經沒在填了，也會直接重新整理。
-// 不需要手動改版本號。本機開發伺服器回的是檔案修改時間，改了 index.html 才會觸發。
-// 來源：reze-helper/template/js/update.js，各網站共用同一份，改了要一起同步。
-
-async function fingerprint() {
-  // no-store 略過 HTTP 快取；HEAD 只拿表頭（也不經過 service worker：sw.js 只處理 GET）
-  const res = await fetch(location.pathname, { method: 'HEAD', cache: 'no-store' });
-  if (!res.ok) return null;
-  return res.headers.get('ETag') || res.headers.get('Last-Modified') || null;
-}
+// 網站有新版時換過去。平常打開用的是裝置上存好的版本（sw.js），新版在背景下載，裝好後：
+// - 這次打開（或回到前景）之後還沒碰過畫面，也沒在填東西：直接重新整理成新版。
+// - 已經在用：呼叫 ask() 顯示提醒條，等使用者按「重新整理」；沒按的話，下次從背景回來再看一次。
+// 頁面和 service worker 各自帶著建置時的版本（data-build、sw.js 的 BUILD），不一樣才算有新版；不用手動改版本號。
+// 有建置的網站（finance-watcher、headack、bpack）共用這一份；沒有的用 reze-helper/template/js/update.js（看首頁的 ETag）。
+// isBusy 兩份相同。改了要一起同步。
 
 // 打字的欄位才算（勾選、日期／月份這類選擇器重選一次就好，日曆的月份切換也是這種）
 const TEXT_FIELDS = 'textarea, input:not([type=hidden], [type=checkbox], [type=radio], [type=search], [type=button], [type=submit], [type=reset], [type=date], [type=month], [type=week], [type=time], [type=datetime-local], [type=range], [type=color], [type=file])';
@@ -25,29 +18,89 @@ export function isBusy() {
   return [...document.querySelectorAll(TEXT_FIELDS)].some((i) => i.value !== i.defaultValue);
 }
 
-/**
- * ask：正在填東西時顯示「網站有新版本 → 重新整理」（各網站自己的提醒條）。
- * save：重新整理前先把還沒寫進 localStorage 的修改存好（例如 db.saveNow）。
- * busy：預設 isBusy，網站有自己的判斷再傳。
- */
-export async function watchForUpdate({ ask, save = () => {}, busy = isBusy }) {
-  let loaded = null;
-  try { loaded = await fingerprint(); } catch { /* 離線 */ }
-  if (!loaded) return; // 伺服器沒給任何版本資訊：不提示
-  let found = false;
-  document.addEventListener('visibilitychange', async () => {
-    if (document.visibilityState !== 'visible') return;
-    if (!found) {
-      try {
-        const now = await fingerprint();
-        found = !!now && now !== loaded;
-      } catch {
-        return; // 離線
-      }
-    }
-    if (!found) return;
-    if (busy()) return ask();
-    save();
-    location.reload();
+/** 某個 service worker 是哪一版；舊格式的不會回答，當作不知道（null）。 */
+function buildOf(worker) {
+  return new Promise((resolve) => {
+    const { port1, port2 } = new MessageChannel();
+    port1.onmessage = (e) => resolve(e.data);
+    setTimeout(resolve, 3000, null);
+    worker.postMessage('build', [port2]);
   });
+}
+
+/**
+ * 註冊 service worker 並開始留意新版。
+ * build：這個頁面的版本。ask：顯示「網站有新版本 → 重新整理」。save：重新整理前要先做完的事，可以是 Promise（把修改寫進 localStorage、等進行中的同步結束）。
+ */
+export async function watchForUpdate({ build, ask, save }) {
+  const sw = navigator.serviceWorker;
+  let touched = false; // 這次打開或回到前景之後碰過畫面
+  let replaced = false; // 新版已經換上（這個或別的分頁換的），這一頁還是舊的
+  for (const type of ['pointerdown', 'keydown', 'wheel']) addEventListener(type, () => { touched = true; }, { capture: true, passive: true });
+
+  const inUse = () => touched || isBusy();
+  const reload = async () => {
+    if (inUse()) return ask();
+    await save();
+    if (inUse()) return ask(); // 等的時候開始用了
+    location.reload();
+  };
+
+  // 換上之後才重新整理，拿到的才是新版
+  sw.addEventListener('controllerchange', async () => {
+    const now = await buildOf(sw.controller);
+    if (!now || now === build) return;
+    replaced = true;
+    reload();
+  });
+
+  // 第一次打開時，讓下載整套檔案排在畫面後面
+  if (document.readyState !== 'complete') await new Promise((resolve) => addEventListener('load', resolve, { once: true }));
+  const reg = await sw.register('sw.js');
+  const offer = async () => {
+    const { waiting } = reg;
+    if (!waiting) return;
+    const next = await buildOf(waiting);
+    // 頁面本身已經是這一版（剛從網路拿的）：換上不會動到畫面
+    if (next === build || !inUse()) waiting.postMessage('activate');
+    else ask();
+  };
+  reg.addEventListener('updatefound', () => {
+    const worker = reg.installing;
+    worker.addEventListener('statechange', () => { if (worker.state === 'installed') offer(); });
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible') return;
+    touched = false;
+    if (replaced) return reload();
+    offer();
+    reg.update().catch(() => {}); // 離線
+  });
+  offer();
+}
+
+/** 使用者按了「重新整理」：先看有沒有新版，有就換上，再重新整理。最多等 10 秒，離線時馬上放棄。 */
+export async function updateNow({ ask, save }) {
+  const wasBusy = isBusy();
+  const sw = navigator.serviceWorker;
+  const reg = await sw?.getRegistration();
+  const ready = (async () => {
+    if (reg) await takeNew(sw, reg).catch(() => {});
+    await save();
+  })();
+  await Promise.race([ready, new Promise((resolve) => setTimeout(resolve, 10_000))]);
+  if (!wasBusy && isBusy()) return ask(); // 等的時候又開始填東西
+  location.reload();
+}
+
+async function takeNew(sw, reg) {
+  if (!reg.waiting) await reg.update();
+  const { installing } = reg;
+  if (installing) {
+    await new Promise((resolve) => installing.addEventListener('statechange', resolve, { once: true })); // installed, or redundant when it failed
+  }
+  if (!reg.waiting) return;
+  const changed = new Promise((resolve) => sw.addEventListener('controllerchange', resolve, { once: true }));
+  reg.waiting.postMessage('activate');
+  await changed;
 }

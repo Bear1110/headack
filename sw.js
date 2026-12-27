@@ -1,46 +1,20 @@
-// Service worker：快取網站本身的檔案，讓「加到主畫面」與離線開啟可用。
+// Service worker：把網站自己的檔案存在裝置上，打開時直接用存好的（不等網路），離線也能開。
 // Google 的 API 與登入請求一律不經快取。
-// 採「網路優先」，一般部署會自動拿到新版；SHELL 清單有增減時請把 VERSION 加一。
+// 只在發布的網站使用：@BUILD@ 由 tools/build.mjs 換成這一版的內容雜湊，內容一變 sw.js 就跟著變，
+// 瀏覽器發現後在背景下載整套新檔，裝好先「等著」。舊版照常服務開著的頁面，直到頁面說可以換
+// （js/update.js），所以不會有一半新、一半舊的檔案。
 
-const VERSION = 'v27'; // 網站版本見 js/version.js
-const CACHE = `headache-log-${VERSION}`;
+const BUILD = '@BUILD@';
+const PREFIX = 'headache-log-';
+const CACHE = PREFIX + BUILD;
 const SHELL = [
   './',
-  'index.html',
   'privacy.html',
   'terms.html',
   'faq.html',
-  'css/styles.css',
-  'js/app.js',
-  'js/theme.js',
-  'js/analysis.js',
-  'js/charts.js',
-  'js/statsview.js',
-  'js/calendar.js',
-  'js/auth.js',
-  'js/config.js',
-  'js/i18n.js',
-  'js/icons.js',
-  'js/version.js',
-  'js/update.js',
-  'js/tabbar.js',
-  'js/importer.js',
-  'js/aianalysis.js',
-  'js/widgets.js',
-  'js/quickflow.js',
-  'js/demo.js',
-  'js/weather.js',
-  'js/health.js',
-  'js/freshness.js',
-  'js/listfilter.js',
-  'js/schema.js',
-  'js/sheets.js',
-  'js/stats.js',
-  'js/store.js',
-  'js/locales/en.js',
-  'js/locales/zh-TW.js',
-  'js/locales/zh-CN.js',
-  'js/locales/ja.js',
+  `css/styles.css?v=${BUILD}`,
+  `js/theme.js?v=${BUILD}`,
+  `js/app.js?v=${BUILD}`,
   'manifest.webmanifest',
   'icons/logo.svg',
   'icons/bear.webp',
@@ -48,41 +22,51 @@ const SHELL = [
   'icons/icon-192.png',
   'icons/icon-512.png',
 ];
+const VERSIONED = /^\.\/$|\.html$|\?v=/; // 檔案內容裡有版本的（tools/build.mjs 寫進去的）
 
-self.addEventListener('install', (event) => {
-  // 安裝時略過 HTTP 快取（cache: 'reload'），避免把舊檔存進新版本的快取
-  const fresh = SHELL.map((u) => new Request(u, { cache: 'reload' }));
-  event.waitUntil(caches.open(CACHE).then((c) => c.addAll(fresh)).then(() => self.skipWaiting()));
-});
+/** 下載整套檔案，全部確定是這一版才存。 */
+async function store() {
+  // cache: 'reload'：略過瀏覽器的 HTTP 快取
+  const files = await Promise.all(SHELL.map(async (u) => [u, await fetch(u, { cache: 'reload' })]));
+  // 剛發布時主機可能還在給舊檔（它不看 ?v=）：有一個不是就放棄，下次檢查再裝
+  for (const [u, res] of files) {
+    if (!res.ok) throw new Error(`${u}：${res.status}`);
+    if (VERSIONED.test(u) && !(await res.clone().text()).includes(BUILD)) throw new Error(`${u} 還是舊版，稍後再更新`);
+  }
+  const cache = await caches.open(CACHE);
+  await Promise.all(files.map(([u, res]) => cache.put(u, res)));
+}
+
+self.addEventListener('install', (event) => event.waitUntil(store()));
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(
-    caches.keys() // 同網域的其他網站共用快取空間，只清自己的舊版
-      .then((keys) => Promise.all(keys.filter((k) => k.startsWith('headache-log-') && k !== CACHE).map((k) => caches.delete(k))))
+    caches.keys() // 同一個網域還有別的網站，只刪自己的
+      .then((keys) => Promise.all(keys.filter((k) => k.startsWith(PREFIX) && k !== CACHE).map((k) => caches.delete(k))))
       .then(() => self.clients.claim()),
   );
 });
 
-// 同源檔案：先用網路（拿到最新版並更新快取），失敗才用快取。
-// GitHub Pages 設定 max-age=600，瀏覽器可能拿到 10 分鐘內的舊檔，造成新舊檔案混用
-// （例如新的 index.html 配上舊的語系檔）。頁面與程式檔（HTML / JS / CSS）一律向伺服器確認
-// （no-cache：沒變只回 304）；圖示、圖片等不影響版本一致性的檔案照常使用 HTTP 快取。
-const MUST_MATCH = /(?:\/|\.html|\.js|\.css)$/;
+// js/update.js：'build' 問這個 worker 是哪一版；'activate' 可以換掉舊版了
+self.addEventListener('message', (event) => {
+  if (event.data === 'build') event.ports[0].postMessage(BUILD);
+  else if (event.data === 'activate') self.skipWaiting();
+});
+
+// 存好的檔案直接給；沒存的走網路
+async function respond(event) {
+  const { request } = event;
+  const home = new URL('./', self.location).pathname;
+  const isPage = request.mode === 'navigate';
+  const isHome = isPage && [home, `${home}index.html`].includes(new URL(request.url).pathname);
+  const saved = await caches.match(isHome ? './' : request, { cacheName: CACHE, ignoreSearch: isPage });
+  if (saved) return saved;
+  // 存好的被清掉了（同網域的其他網站、瀏覽器空間不足）：這次走網路，順便存回來
+  if (isHome) event.waitUntil(store().catch(() => {}));
+  return fetch(request);
+}
+
 self.addEventListener('fetch', (event) => {
-  const url = new URL(event.request.url);
-  if (event.request.method !== 'GET' || url.origin !== self.location.origin) return;
-  let request = event.request;
-  if (MUST_MATCH.test(url.pathname)) {
-    // navigate 模式的 Request 不能複製，改用網址重新發出
-    request = request.mode === 'navigate' ? new Request(url, { cache: 'no-cache' }) : new Request(request, { cache: 'no-cache' });
-  }
-  event.respondWith(
-    fetch(request)
-      .then((res) => {
-        const copy = res.clone();
-        caches.open(CACHE).then((c) => c.put(event.request, copy));
-        return res;
-      })
-      .catch(() => caches.match(event.request, { ignoreSearch: true })),
-  );
+  if (event.request.method !== 'GET' || new URL(event.request.url).origin !== self.location.origin) return;
+  event.respondWith(respond(event));
 });
