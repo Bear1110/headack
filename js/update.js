@@ -28,6 +28,8 @@ function buildOf(worker) {
   });
 }
 
+let leaving = false; // 使用者按了「重新整理」，正在換（updateNow）
+
 /**
  * 註冊 service worker 並開始留意新版。
  * build：這個頁面的版本。ask：顯示「網站有新版本 → 重新整理」。save：重新整理前要先做完的事，可以是 Promise（把修改寫進 localStorage、等進行中的同步結束）。
@@ -40,9 +42,9 @@ export async function watchForUpdate({ build, ask, save }) {
 
   const inUse = () => touched || isBusy();
   const reload = async () => {
+    if (leaving) return; // 使用者按的那一次會處理
     if (inUse()) return ask();
-    await save();
-    if (inUse()) return ask(); // 等的時候開始用了
+    if (!await settled(save) || inUse()) return ask(); // 沒存好，或等的時候開始用了
     location.reload();
   };
 
@@ -79,18 +81,25 @@ export async function watchForUpdate({ build, ask, save }) {
   offer();
 }
 
-/** 使用者按了「重新整理」：先看有沒有新版，有就換上，再重新整理。最多等 10 秒，離線時馬上放棄。 */
+/** 使用者按了「重新整理」：先看有沒有新版，有就換上，存好再重新整理。換新版和存檔各最多等 10 秒，離線時馬上放棄換新版。 */
 export async function updateNow({ ask, save }) {
+  leaving = true;
   const wasBusy = isBusy();
   const sw = navigator.serviceWorker;
   const reg = await sw?.getRegistration();
-  const ready = (async () => {
-    if (reg) await takeNew(sw, reg).catch(() => {});
-    await save();
-  })();
-  await Promise.race([ready, new Promise((resolve) => setTimeout(resolve, 10_000))]);
-  if (!wasBusy && isBusy()) return ask(); // 等的時候又開始填東西
+  if (reg) await settled(() => takeNew(sw, reg));
+  await settled(save); // 新版等太久沒換成也要先存
+  if (!wasBusy && isBusy()) { // 等的時候又開始填東西
+    leaving = false;
+    return ask();
+  }
   location.reload();
+}
+
+/** 等它做完，最多 10 秒；失敗或等太久回傳 false，不丟錯誤。 */
+function settled(run) {
+  const done = (async () => { await run(); return true; })().catch(() => false);
+  return Promise.race([done, new Promise((resolve) => setTimeout(resolve, 10_000, false))]);
 }
 
 async function takeNew(sw, reg) {
