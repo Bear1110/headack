@@ -15,6 +15,12 @@ const { base, stop } = await startServer(repo);
 const browser = await chromium.launch();
 const records = await fixtureRecords(repo);
 
+// 共用資料層（js/db.js）把紀錄存在 hl.t.records.v1，改完 50ms 後才寫進 localStorage
+const savedFirst = (page) => page.evaluate(async () => {
+  await new Promise((r) => setTimeout(r, 120));
+  return JSON.parse(localStorage.getItem('hl.t.records.v1'))[0];
+});
+
 async function open(seed, { width = 390, colorScheme = 'light' } = {}) {
   const mobile = width < 900;
   const context = await browser.newContext({
@@ -115,13 +121,29 @@ await check('桌機清單是跟日曆一樣的卡片：不撐出版面、Enter �
   await close();
 });
 
-await check('加到主畫面在設定裡，標題列沒有', async () => {
+await check('下載 App、字體大小在設定裡（共用的卡片），標題列沒有；換語言後跟著換；清空、登出用共用的視窗', async () => {
   const { page, errors, close } = await open({ records, onboarding: 'done' }, { width: 1440 });
-  assert.equal(await page.locator('.topbar #btn-install').count(), 0);
+  assert.equal(await page.locator('.topbar [data-action="install"]').count(), 0);
   await nav(page, 'settings');
-  if (process.env.SHOT_INSTALL) await page.locator('.set-list:has(#install-row)').screenshot({ path: process.env.SHOT_INSTALL });
-  await page.click('#btn-install');
-  await page.waitForSelector('#install-dialog[open]');
+  if (process.env.SHOT_INSTALL) await page.locator('#device-cards').screenshot({ path: process.env.SHOT_INSTALL });
+  assert.match(await page.textContent('#device-cards'), /下載 App/);
+  assert.match(await page.textContent('#device-cards'), /字體大小/);
+  await page.locator('#device-cards .chart-type-btn', { hasText: '特大' }).click();
+  assert.equal(await page.getAttribute('html', 'data-font'), 'xl');
+  await page.selectOption('#lang-select', 'en');
+  await page.waitForFunction(() => document.querySelector('#device-cards').textContent.includes('Text size'));
+  assert.match(await page.textContent('#device-cards'), /Install app/);
+  // 清空：要打對字才按得下去，取消不刪
+  await page.click('#btn-clear');
+  await page.waitForSelector('#modal[open] .confirm-word');
+  assert.ok(await page.locator('#modal button[type=submit]').isDisabled());
+  await page.fill('#confirm-word', 'DELETE');
+  assert.ok(await page.locator('#modal button[type=submit]').isEnabled());
+  assert.match(await page.textContent('#modal'), /Cancel/);
+  await page.click('#modal [data-action="close-modal"]');
+  assert.ok(!(await page.locator('#modal').evaluate((d) => d.open)));
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('hl.t.records.v1') || localStorage.getItem('hl.records')).length), records.length);
+  await page.selectOption('#lang-select', 'zh-TW');
   assert.deepEqual(errors, []);
   await close();
 });
@@ -193,12 +215,12 @@ await check('主題：沒選過預設深色（即使系統是淺色）；選「�
 await check('忘了什麼時候結束：卡片一按就不再進行中、可復原；表單勾選可取消、存檔後還在', async () => {
   const start = records.find((r) => r.id === 'fx-ongoing');
   const { page, errors, close } = await open({ records: [start], onboarding: 'done' });
-  const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('hl.records'))[0]);
+  const saved = () => savedFirst(page);
   await page.click('[data-action="end-unknown"]');
   assert.equal(await page.locator('#ongoing .card').count(), 0);
   assert.equal((await saved()).end_unknown, '1');
   assert.equal((await saved()).end, '');
-  await page.locator('.toast button, #toast button').first().click();
+  await page.locator('#toast-container .toast-action button').first().click();
   assert.equal(await page.locator('#ongoing .card').count(), 1, '復原後回到進行中');
   assert.ok(!(await saved()).end_unknown);
 
@@ -225,13 +247,13 @@ await check('忘了什麼時候結束：卡片一按就不再進行中、可復�
 
 await check('有用藥時誤按「忘了」：關掉藥效問題後仍可復原，藥效保留', async () => {
   const start = { ...records.find((r) => r.id === 'fx-ongoing'), meds: [{ code: 'eve', amount: 1, timing: 'early', name: '', at: '' }] };
-  const saved = (page) => page.evaluate(() => JSON.parse(localStorage.getItem('hl.records'))[0]);
+  const saved = (page) => savedFirst(page);
   for (const answer of [true, false]) {
     const { page, errors, close } = await open({ records: [start], onboarding: 'done' });
     await page.click('[data-action="end-unknown"]');
     if (answer) await page.click('#quick-dialog [data-effect="good"]');
     if (await page.locator('#quick-dialog').evaluate((d) => d.open)) await page.keyboard.press('Escape');
-    await page.click('#toast .toast-action');
+    await page.click('#toast-container .toast-action button');
     const r = await saved(page);
     assert.equal(r.end_unknown, '');
     assert.equal(r.med_effect, answer ? 'good' : '');
@@ -245,7 +267,7 @@ await check('頭痛前一覺：今天的睡眠還沒進來就直說，不拿昨�
   const health = await fixtureHealth(repo); // 最新一天是昨天
   const { page, errors, close } = await open({ records, health, onboarding: 'done' });
   await nav(page, 'list');
-  await page.click('#fab');
+  await page.click('#btn-fab');
   const start = page.locator('#record-form [name="start"]');
   const today = (await start.inputValue()).slice(0, 10);
   const text = () => page.textContent('#form-health');

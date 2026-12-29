@@ -63,7 +63,7 @@ export function createQuickFlow(dialog, { t, getRecord, saveRecord, frequentMeds
   function whereStep() {
     return `
       <h2>${esc(t('qf.where'))}</h2>
-      <p class="qf-hint">${esc(t('qf.multiHint'))}</p>
+      <p class="qf-note">${esc(t('qf.multiHint'))}</p>
       <div id="qf-head" class="qf-head"></div>`;
   }
 
@@ -73,7 +73,7 @@ export function createQuickFlow(dialog, { t, getRecord, saveRecord, frequentMeds
     const red = ['aura'].some((f) => (r[f] ?? []).some((c) => c === 'motor' || c === 'speech'));
     return `
       <h2>${esc(t('qf.symptoms'))}</h2>
-      <p class="qf-hint">${esc(t('qf.multiHint'))}</p>
+      <p class="qf-note">${esc(t('qf.multiHint'))}</p>
       <div class="qf-grid qf-chips">${chips}</div>
       ${red ? `<p class="qf-warning" role="alert">${esc(t('form.auraWarning'))}</p>` : ''}`;
   }
@@ -90,7 +90,7 @@ export function createQuickFlow(dialog, { t, getRecord, saveRecord, frequentMeds
       <li><span>${esc(medText(m, r.start))}</span><button type="button" class="qf-remove" data-remove-med="${i}" aria-label="${esc(t('form.remove'))}">✕</button></li>`).join('');
     return `
       <h2>${esc(t('qf.meds'))}</h2>
-      <p class="qf-hint">${esc(t('qf.medsHint'))}</p>
+      <p class="qf-note">${esc(t('qf.medsHint'))}</p>
       <div class="qf-grid qf-chips">${btns}</div>
       ${taken ? `<ul class="qf-taken">${taken}</ul>` : ''}`;
   }

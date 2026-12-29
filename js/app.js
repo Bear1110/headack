@@ -1,7 +1,11 @@
 import { LIST_FLAGS, LIST_SORTS, listRecords, needsDetails, isOngoing } from './listfilter.js';
-import * as auth from './auth.js';
 import * as store from './store.js';
-import { openSpreadsheet, fetchEmail, ApiError } from './sheets.js';
+import * as db from './db.js';
+import * as sync from './cloud/sync.js';
+import { toast as uiToast, guardSubmit, initListTables, confirmModal, confirmTyped, closeModal, modal, applyIcons as applySharedIcons, initSegmented, esc } from './ui.js';
+import { tr } from './strings.js';
+import { fontSizeCard } from './fontsize.js';
+import { installCard, install, onInstallChange } from './install.js';
 import { OPTIONS, MED_BY_CODE, newId, newDose } from './schema.js';
 import { createMedEditor, createIntensityPicker, intensityButtons, createHeadMap, medLabel, doseLabel, medDayLabel } from './widgets.js';
 import { t, getLang, setLang, initI18n, formatList, LANGS, dateLabel, clockLabel } from './i18n.js';
@@ -33,9 +37,16 @@ function openDialog(dialog) {
 // 一組 role=radio 按鈕：依 data-* 的值同步 aria-checked
 const syncRadios = (selector, key, value) => document.querySelectorAll(selector).forEach((b) => b.setAttribute('aria-checked', String(b.dataset[key] === value)));
 
-let sheet = null;
-let syncState = 'idle'; // idle | syncing | error | offline
-let authReady = false;
+const { auth } = sync;
+// 同步的狀態給畫面用（freshness.js 的 sheetStatus）：idle | syncing | error | offline
+const syncState = () => {
+  const st = sync.state.status;
+  if (st === 'syncing') return 'syncing';
+  if (st === 'error') return navigator.onLine ? 'error' : 'offline';
+  return navigator.onLine ? 'idle' : 'offline';
+};
+// Google 登入元件載入好了（示範模式不登入）
+const authReady = () => !store.isDemo() && auth.isAuthReady();
 let editing = null; // 表單正在編輯的紀錄；null = 新增
 let medEditor = null;
 let headMap = null;
@@ -62,20 +73,15 @@ function formatDuration(start, end) {
   return t('list.duration', { h: Math.floor(mins / 60), m: mins % 60 });
 }
 
-let toastTimer;
-// action：{ label, run }，例如「復原」；有按鈕時停留久一點
+// 訊息用共用的 ui.js toast。action：{ label, run }，例如「復原」；有按鈕時停留久一點
 function toast(msg, ms = 3000, action = null) {
-  const el = $('#toast');
-  el.innerHTML = `<span>${escapeHtml(msg)}</span>${action ? `<button type="button" class="toast-action">${icon(action.icon ?? 'undo')}${escapeHtml(action.label)}</button>` : ''}`;
-  el.hidden = false;
-  if (action) {
-    el.querySelector('.toast-action').addEventListener('click', () => {
-      el.hidden = true;
-      action.run();
-    }, { once: true });
-  }
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { el.hidden = true; }, action ? Math.max(ms, 6000) : ms);
+  uiToast(msg, 'info', action ? { action: { label: action.label, run: action.run }, timeout: Math.max(ms, 6000) } : {});
+}
+
+// 存檔失敗（文字太長、這台存不進去）：資料沒存好要明講
+function saveFailed(e) {
+  console.error(e);
+  toast(t('error.save', { msg: e.message }), 8000);
 }
 
 // 手機上的觸覺回饋（支援的瀏覽器才會震動，例如 Android；iOS 網頁不支援，安靜略過）
@@ -84,68 +90,25 @@ const buzz = (ms = 20) => { try { navigator.vibrate?.(ms); } catch { /* ignore *
 // 刪除後可復原：把整筆紀錄當新紀錄加回去
 function deleteWithUndo(record) {
   store.deleteRecord(record.id);
-  trySync();
   toast(t('undo.deleted'), 6000, {
     label: t('undo.undo'),
-    run: () => {
-      store.saveRecord({ ...record, updated_at: new Date().toISOString() }, { isNew: true });
-      trySync();
-    },
+    run: () => store.saveRecord({ ...record, updated_at: new Date().toISOString() }, { isNew: true }),
   });
 }
 
 // ---------- 同步 ----------
+// 讀寫試算表、合併、排程（修改後 2 秒、每 5 分鐘、回到前景）都在共用的 cloud/sync.js；這裡只接畫面。
 
-async function trySync() {
-  const token = auth.getToken();
-  if (!token) return render();
-  if (!navigator.onLine) {
-    syncState = 'offline';
-    return render();
-  }
-  syncState = 'syncing';
-  renderSync();
-  try {
-    if (!sheet) {
-      sheet = await openSpreadsheet(token, { cachedId: store.getCachedSheetId(), title: t('app.sheetTitle') });
-      store.setCachedSheetId(sheet.id);
-    }
-    const { conflicts } = await store.sync(sheet, token);
-    await syncHealth(token);
-    syncState = 'idle';
-    if (conflicts) toast(t('sync.conflicts', { n: conflicts }), 6000);
-  } catch (e) {
-    console.error(e);
-    if (e instanceof ApiError && e.status === 401) {
-      auth.invalidateToken(); // 權杖失效：等使用者按「重新連線」
-      syncState = 'idle';
-    } else {
-      syncState = navigator.onLine ? 'error' : 'offline';
-    }
-  }
-  render();
+function trySync() {
+  if (!auth.hasValidToken()) return render();
+  return sync.syncNow();
 }
 
-// 必須在點擊事件中同步呼叫（見 auth.requestToken）。quiet：自動重連失敗時不跳錯誤提示
+// 必須在點擊事件中同步呼叫（彈窗）。quiet：自動重連失敗時不跳錯誤提示
 function signIn({ quiet = false } = {}) {
-  auth.requestToken({ firstTime: !auth.getEmail() })
-    .then(async (token) => {
-      try {
-        const email = await fetchEmail(token);
-        const prev = auth.getEmail();
-        if (prev && prev !== email) {
-          // 換了帳號：改用新帳號的試算表。
-          // TODO（待討論）：前一個帳號尚未同步的修改目前會送到新帳號。
-          sheet = null;
-          store.setCachedSheetId(null);
-          health.clearDays();
-        }
-        auth.setEmail(email);
-      } catch (e) {
-        console.warn('userinfo failed', e);
-      }
-      await trySync();
-    })
+  if (store.isDemo()) return;
+  sync.signIn()
+    .then(() => fillWeather())
     .catch((e) => {
       if (e.message === 'superseded' || quiet) return;
       toast(e.message === 'popup_failed_to_open' ? t('error.popup') : t('error.auth'));
@@ -160,7 +123,7 @@ let autoReconnectTried = false;
 let expiryTimer = 0;
 
 function needsReconnect() {
-  return authReady && !store.isDemo() && !!auth.getEmail() && !auth.hasValidToken();
+  return authReady() && !store.isDemo() && !!auth.getEmail() && !auth.hasValidToken();
 }
 
 function onAutoReconnectClick(e) {
@@ -168,7 +131,7 @@ function onAutoReconnectClick(e) {
   if (!needsReconnect() || !navigator.onLine) return;
   // 這些按鈕自己會開登入彈窗：一次點擊只能開一個彈窗（開了就用掉使用者手勢），
   // 這裡先開的話，按鈕自己的彈窗會被擋（例如「清除資料」會失敗）
-  if (e.target.closest?.('#btn-signin, #btn-backup, #btn-clear-confirm')) return;
+  if (e.target.closest?.('#btn-signin, #btn-backup') || e.target.closest?.('#modal .confirm-word') || e.target.closest?.('#modal .btn-danger-solid')) return;
   autoReconnectTried = true;
   signIn({ quiet: true }); // 原本的點擊照常進行，不攔
 }
@@ -188,32 +151,31 @@ function disarmAutoReconnect() {
 // 登出會清掉這台裝置上的紀錄副本；還有沒寫入試算表的紀錄時，那些會永久遺失，要先說清楚
 function openSignOut() {
   const pending = store.pendingCount();
-  $('#signout-body').textContent = t('signout.body', { n: store.getRecords().length });
-  $('#signout-pending').textContent = pending ? t('signout.pending', { n: pending }) : '';
-  $('#signout-pending').hidden = !pending;
-  $('#btn-signout-confirm').textContent = t(pending ? 'signout.confirmLose' : 'auth.signOut');
-  $('#btn-signout-confirm').className = pending ? 'btn danger-solid' : 'btn'; // 只有會遺失資料時才用危險樣式
-  openDialog($('#signout-dialog'));
+  const form = confirmModal({
+    title: t('signout.title'),
+    body: `<p>${esc(t('signout.body', { n: store.getRecords().length }))}</p>${pending ? `<p class="warning small">${esc(t('signout.pending', { n: pending }))}</p>` : ''}`,
+    label: t(pending ? 'signout.confirmLose' : 'auth.signOut'),
+    run: signOut,
+  });
+  // 只有會遺失資料時才用危險樣式
+  if (pending) form.querySelectorAll('button[type=submit]').forEach((b) => b.classList.replace('btn-primary', 'btn-danger-solid'));
 }
 
 function signOut() {
-  $('#signout-dialog').close();
-  auth.signOut();
-  store.clearLocal();
+  sync.signOut({ clearData: true });
   health.clearDays();
-  sheet = null;
   render();
 }
 
 // ---------- 紀錄操作 ----------
 
+// 存檔失敗（文字太長、這台存不進去）會丟錯：表單由呼叫端接住，留在畫面上
 function save(record, isNew, { quiet = false } = {}) {
   const now = new Date().toISOString();
   record.updated_at = now;
   if (isNew) record.created_at = now;
   store.saveRecord(record, { isNew });
   if (!quiet) toast(t('log.saved'));
-  trySync();
   fillWeather();
 }
 
@@ -235,20 +197,15 @@ async function fillWeather() {
     console.warn('location unavailable', e);
     return;
   }
-  let changed = false;
   for (const r of due) {
     try {
       const w = await weather.fetchWeather(r.start, loc);
       const current = store.getRecords().find((x) => x.id === r.id);
-      if (w && current) {
-        store.saveRecord({ ...current, ...w, updated_at: new Date().toISOString() }, { isNew: false });
-        changed = true;
-      }
+      if (w && current) store.saveRecord({ ...current, ...w, updated_at: new Date().toISOString() }, { isNew: false });
     } catch (e) {
       console.warn('weather fetch failed', e);
     }
   }
-  if (changed) trySync();
 }
 
 // 必須在點擊事件中呼叫（位置權限詢問）
@@ -289,8 +246,11 @@ const HEALTH_REFRESH_MS = 10 * 60 * 1000; // 分頁一天只由外部工具寫�
 
 // 讀取失敗不影響頭痛紀錄的同步，留著上次的資料（失敗狀態記在 health.js，畫面據此標示）
 let healthReading = false;
-async function syncHealth(token) {
-  if (!healthOn() || !sheet || !health.isStale(HEALTH_REFRESH_MS)) return;
+let lastSheet = null; // 上次同步打開的試算表（看有沒有 health_daily 分頁）
+// 每次同步時跟著跑（sync.addSyncStep），失敗不影響紀錄的同步
+async function syncHealth(sheet, token) {
+  lastSheet = sheet;
+  if (!healthOn() || !health.isStale(HEALTH_REFRESH_MS)) return;
   healthReading = true;
   renderSources();
   try {
@@ -310,7 +270,7 @@ async function setHealth(on) {
   health.clearDays(); // 開啟時也從頭讀
   render();
   if (on && auth.getToken()) {
-    await syncHealth(auth.getToken());
+    await sync.withSheet(syncHealth).catch((e) => console.warn('health read failed', e));
     render();
   }
 }
@@ -337,12 +297,12 @@ function healthDayHtml(day) {
 // 頂端的同步圖示、首頁狀態列、設定的資料來源卡片都從 currentSheetStatus() 這一個判斷來。
 
 const currentSheetStatus = () => sheetStatus({
-  demo: store.isDemo(), email: auth.getEmail(), hasToken: auth.hasValidToken(), syncState,
-  lastOk: store.getLastSync(), pending: store.pendingCount(),
+  demo: store.isDemo(), email: auth.getEmail(), hasToken: auth.hasValidToken(), syncState: syncState(),
+  lastOk: sync.state.lastSync?.toISOString() ?? null, pending: store.pendingCount(),
 });
 
 function currentHealthStatus() {
-  const show = healthOn() || (!store.isDemo() && !!sheet?.hasTab(health.DAILY_SHEET));
+  const show = healthOn() || (!store.isDemo() && !!lastSheet?.hasTab(health.DAILY_SHEET));
   return show ? healthStatus({ on: healthOn(), email: auth.getEmail(), reading: healthReading, today: localDate(new Date()), ...health.summary() }) : null;
 }
 
@@ -395,7 +355,7 @@ function renderSources(s = currentSheetStatus()) {
   // 首頁只放開著的來源；關掉的健康數據只在設定裡看得到
   strip.innerHTML = rows.filter(([, st]) => st.state !== 'off').map((r) => sourceChipHtml(...r)).join('');
   $('#sources-list').innerHTML = rows.map((r) => sourceRowHtml(...r)).join('');
-  const busy = refreshing || syncState === 'syncing';
+  const busy = refreshing || syncState() === 'syncing';
   btn.hidden = !auth.getEmail();
   btn.disabled = busy;
   btn.dataset.tone = busy ? 'busy' : '';
@@ -410,7 +370,7 @@ async function refreshSources() {
   await trySync();
   refreshing = false;
   renderSources();
-  const failed = isFailed(syncState) || health.summary().error;
+  const failed = isFailed(syncState()) || health.summary().error;
   toast(t(failed ? 'src.refreshFailed' : 'src.refreshed'), failed ? 6000 : 3000);
 }
 
@@ -578,8 +538,8 @@ function syncEndUnknown() {
   f.end.disabled = f.end_unknown.checked;
 }
 
-function submitForm(e) {
-  e.preventDefault();
+// 經過 guardSubmit（連點儲存只存一次）；存不進去（文字太長）時錯誤寫在表單裡、表單不關
+function submitForm() {
   const form = $('#record-form');
   const f = form.elements;
   const endUnknown = f.end_unknown.checked;
@@ -606,7 +566,14 @@ function submitForm(e) {
     symptoms: checked('symptoms'),
     notes: f.notes.value.trim(),
   };
-  save(record, !editing);
+  try {
+    save(record, !editing);
+  } catch (err) {
+    console.error(err);
+    $('#form-error').textContent = t('error.save', { msg: err.message });
+    $('#form-error').hidden = false;
+    return;
+  }
   $('#record-dialog').close();
 }
 
@@ -629,50 +596,34 @@ function deleteEditing() {
 function openClearDialog() {
   const n = store.getRecords().length;
   const linked = !!auth.getEmail();
-  $('#clear-body').textContent = t(linked ? 'clear.body' : 'clear.bodyLocal', { n });
-  $('#clear-restore').textContent = t(linked ? 'clear.restore' : 'clear.restoreLocal');
-  $('#clear-hint').textContent = t('clear.typeHint', { word: t('clear.word') });
-  $('#clear-input').value = '';
-  $('#btn-clear-confirm').disabled = true;
-  $('#clear-error').hidden = true;
-  $('#clear-dialog').showModal();
+  confirmTyped({
+    title: t('clear.title'),
+    body: esc(t(linked ? 'clear.body' : 'clear.bodyLocal', { n })),
+    restore: esc(t(linked ? 'clear.restore' : 'clear.restoreLocal')),
+    word: t('clear.word'),
+    confirmLabel: t('clear.confirm'),
+    onConfirm: confirmClear,
+  });
 }
 
-function onClearInput() {
-  $('#btn-clear-confirm').disabled = $('#clear-input').value.trim().toLowerCase() !== t('clear.word').toLowerCase();
-}
-
-// 先清試算表、成功後才清本機；失敗時什麼都不刪。
-// 有綁定帳號但權杖過期時，必須在這個點擊事件中同步開啟登入彈窗。
-function confirmClear(e) {
-  e.preventDefault();
-  if ($('#btn-clear-confirm').disabled) return;
+// 登入過的話先同步一次（別台新增、還沒拉下來的紀錄也要刪到），成功才刪；刪除跟一般刪除一樣記成待同步，
+// 接著同步把試算表上的也刪掉。同步不成功時什麼都不刪（丟錯誤，confirmTyped 顯示在視窗裡）。
+// 有綁定帳號但權杖過期時，登入彈窗必須在這個點擊事件中同步開啟（sync.signIn 要是第一個呼叫；guardSubmit 同步呼叫這裡）。
+async function confirmClear() {
   const linked = !!auth.getEmail();
-  const tokenPromise = !linked ? Promise.resolve(null)
-    : auth.hasValidToken() ? Promise.resolve(auth.getToken())
-    : auth.requestToken();
-  $('#btn-clear-confirm').disabled = true;
-  tokenPromise
-    .then(async (token) => {
-      await store.whenIdle();
-      if (token) {
-        if (!sheet) {
-          sheet = await openSpreadsheet(token, { cachedId: store.getCachedSheetId(), title: t('app.sheetTitle') });
-          store.setCachedSheetId(sheet.id);
-        }
-        await sheet.clearAll(token);
-      }
-      store.clearRecords();
-      calSelected = null;
-      $('#clear-dialog').close();
-      toast(t('clear.done'));
-    })
-    .catch((err) => {
-      console.error(err);
-      $('#clear-error').textContent = t('clear.failed');
-      $('#clear-error').hidden = false;
-      onClearInput();
-    });
+  if (linked) {
+    try {
+      if (!auth.hasValidToken()) await sync.signIn();
+      else await sync.syncNow();
+    } catch (err) {
+      console.warn(err);
+    }
+    if (!['synced', 'pending'].includes(sync.state.status)) throw new Error(t('clear.failed'));
+  }
+  store.clearRecords();
+  if (linked) sync.syncNow();
+  calSelected = null;
+  toast(t('clear.done'));
 }
 
 // ---------- 匯出 ----------
@@ -772,19 +723,22 @@ function updateImportButton() {
   btn.textContent = t('import.confirm', { n });
 }
 
-function confirmImport(e) {
-  e.preventDefault();
+function confirmImport() {
   const chosen = [...pendingImport, ...chosenSuspects()];
   if (!chosen.length) return;
   const now = new Date().toISOString();
   const list = chosen.map((r) => ({ ...r, created_at: now, updated_at: now }));
-  store.importRecords(list);
+  try {
+    store.importRecords(list);
+  } catch (err) {
+    saveFailed(err);
+    return;
+  }
   pendingImport = [];
   pendingSuspects = [];
   $('#import-dialog').close();
   toast(t('import.done', { n: list.length }));
   showView('list');
-  trySync();
 }
 
 // ---------- 畫面 ----------
@@ -827,7 +781,7 @@ function renderSync() {
 
   const signinBtn = $('#btn-signin');
   signinBtn.hidden = hasToken;
-  signinBtn.disabled = !authReady;
+  signinBtn.disabled = !authReady();
   signinBtn.classList.toggle('reconnect', reconnect);
   if (reconnect) {
     // 跟同步狀態同一套樣式：手機只有圖示（＋未同步筆數），桌機另外顯示文字
@@ -851,7 +805,7 @@ function renderSync() {
   // 網頁一直開著時，權杖到期那一刻沒有任何事件會重畫：排一次重畫，切成「重新連線」並開始等使用者點
   clearTimeout(expiryTimer);
   if (hasToken) expiryTimer = setTimeout(renderSync, auth.msUntilExpiry() + 1000);
-  $('#btn-sync').hidden = !hasToken || !pending || syncState === 'syncing';
+  $('#btn-sync').hidden = !hasToken || !pending || syncState() === 'syncing';
 
   if (updateReady) return drawUpdateBanner(banner); // 一次一則：新版本最優先
   // 首頁已經有狀態列，失敗／離線不再另外跳橫幅
@@ -865,11 +819,15 @@ function renderSync() {
 
 const updateUI = {
   ask: () => { updateReady = true; renderSync(); },
-  save: () => store.whenIdle(), // 同步到一半重新整理的話，剛送出的新紀錄會再送一次，試算表多一列
+  // 同步到一半重新整理的話，剛送出的新紀錄會再送一次：等它做完，再把修改寫進 localStorage
+  save: async () => {
+    if (sync.state.status === 'syncing') await sync.syncNow();
+    db.saveNow();
+  },
 };
 
 function drawUpdateBanner(banner) {
-  banner.innerHTML = `<span>${escapeHtml(t('update.available'))}</span><button type="button" class="btn small" id="btn-update-reload">${escapeHtml(t('update.reload'))}</button>`;
+  banner.innerHTML = `<span>${escapeHtml(t('update.available'))}</span><button type="button" class="btn btn-primary btn-sm" id="btn-update-reload">${escapeHtml(t('update.reload'))}</button>`;
   banner.querySelector('#btn-update-reload').addEventListener('click', (e) => { e.target.disabled = true; updateNow(updateUI); });
   banner.hidden = false;
 }
@@ -897,10 +855,10 @@ function renderOngoing() {
       <div class="actions">
         ${stale
     // 開始很久了：「現在結束」多半會記錯時間，主要按鈕改成選擇結束時間
-    ? `<button class="btn" data-action="end-at">${t('log.endAt')}</button>
-        <button class="btn ghost" data-action="end">${t('log.endNow')}</button>`
-    : `<button class="btn" data-action="end">${t('log.end')}</button>
-        <button class="btn ghost" data-action="details">${t('log.details')}</button>`}
+    ? `<button type="button" class="btn btn-primary" data-action="end-at">${t('log.endAt')}</button>
+        <button type="button" class="btn btn-outline" data-action="end">${t('log.endNow')}</button>`
+    : `<button type="button" class="btn btn-primary" data-action="end">${t('log.end')}</button>
+        <button type="button" class="btn btn-outline" data-action="details">${t('log.details')}</button>`}
       </div>
       <button type="button" class="link-btn" data-action="end-unknown">${t('log.endUnknown')}</button>
     </div>`;
@@ -984,7 +942,7 @@ function renderListFilters(all) {
       }).join('')}
     </div>
     <label class="list-sort"><span>${escapeHtml(t('list.sort'))}</span>
-      <select id="list-sort">${Object.keys(LIST_SORTS).map((k) => `<option value="${k}" ${listFilter.sort === k ? 'selected' : ''}>${escapeHtml(t(`list.sort.${k}`))}</option>`).join('')}</select>
+      <select id="list-sort" data-keep-select>${Object.keys(LIST_SORTS).map((k) => `<option value="${k}" ${listFilter.sort === k ? 'selected' : ''}>${escapeHtml(t(`list.sort.${k}`))}</option>`).join('')}</select>
     </label>`;
   $('#list-filters').hidden = !all.length;
 }
@@ -1007,7 +965,7 @@ function renderList() {
   const monthFmt = new Intl.DateTimeFormat(getLang(), { year: 'numeric', month: 'long' });
   const shown = list.slice(0, listLimit);
   const rest = list.length - shown.length;
-  const more = rest > 0 ? `<button type="button" class="btn ghost wide list-more" data-more>${escapeHtml(t('list.more', { n: rest }))}</button>` : '';
+  const more = rest > 0 ? `<button type="button" class="btn btn-outline wide list-more" data-more>${escapeHtml(t('list.more', { n: rest }))}</button>` : '';
   const count = `<p class="muted small list-count">${escapeHtml(t('list.count', { n: list.length, total: all.length }))}</p>`;
   let lastMonth = '';
   const monthHeader = (r) => {
@@ -1034,12 +992,12 @@ function recordItemHtml(r, { showType = false } = {}) {
   const drop = Number.isFinite(r.pressure_change_24h) && r.pressure_change_24h <= PRESSURE_DROP;
   const tag = (cls, text, ic) => `<span class="tag ${cls}">${ic ? icon(ic) : ''}${escapeHtml(text)}</span>`;
   const tags = [
-    isOngoing(r) && tag('ongoing', t('list.ongoing')),
+    isOngoing(r) && tag('', t('list.ongoing')),
     r.aura?.length && tag('aura', t('list.auraBadge'), 'aura'),
-    needsDetails(r) && tag('incomplete', t('list.flag.incomplete'), 'edit'),
-    drop && tag('pressure', t('list.pressureDrop', { d: Math.abs(r.pressure_change_24h) }), 'weather'),
-    ...(r.meds ?? []).map((m) => tag('med', medText(m, r.start), 'pill')),
-    showType && r.type && r.type !== 'unknown' && tag('type', t(`opt.type.${r.type}`)),
+    needsDetails(r) && tag('tag-warn', t('list.flag.incomplete'), 'edit'),
+    drop && tag('tag-warn', t('list.pressureDrop', { d: Math.abs(r.pressure_change_24h) }), 'weather'),
+    ...(r.meds ?? []).map((m) => tag('tag-plain med', medText(m, r.start), 'pill')),
+    showType && r.type && r.type !== 'unknown' && tag('tag-plain', t(`opt.type.${r.type}`)),
   ].filter(Boolean).join('');
   return `
     <li class="record" data-id="${escapeHtml(r.id)}" tabindex="0">
@@ -1144,7 +1102,7 @@ function renderDayDetail() {
       ? `<ul class="record-list">${items.map((r) => recordItemHtml(r, { showType })).join('')}</ul>`
       : `<p class="muted small">${escapeHtml(emptyText(calSelected ? 'cal.noEntries' : 'cal.noEntriesMonth'))}</p>`}
     ${calSelected ? healthDayHtml(calSelected) : ''}
-    ${calSelected ? `<button type="button" class="btn ghost small" data-add-day="${calSelected}">＋ ${escapeHtml(t('cal.addForDay'))}</button>` : ''}`;
+    ${calSelected ? `<button type="button" class="btn btn-outline btn-sm" data-add-day="${calSelected}">＋ ${escapeHtml(t('cal.addForDay'))}</button>` : ''}`;
 }
 
 // 點日期：年檢視往下鑽到該月；月檢視只更新選取與明細（不重繪整個月曆）
@@ -1274,9 +1232,9 @@ function renderOnboarding() {
   if (el.hidden) return false;
   const next = steps.find((st) => !st.done)?.key;
   const action = {
-    backup: `<button type="button" class="btn small" data-onboard="signin" ${authReady ? '' : 'disabled'}>${escapeHtml(t('auth.signIn'))}</button>`,
-    weather: `<button type="button" class="btn small" data-onboard="weather">${escapeHtml(t('weather.enable'))}</button>
-      <button type="button" class="btn ghost small" data-onboard="noweather">${escapeHtml(t('weather.dismiss'))}</button>`,
+    backup: `<button type="button" class="btn btn-primary btn-sm" data-onboard="signin" ${authReady() ? '' : 'disabled'}>${escapeHtml(t('auth.signIn'))}</button>`,
+    weather: `<button type="button" class="btn btn-primary btn-sm" data-onboard="weather">${escapeHtml(t('weather.enable'))}</button>
+      <button type="button" class="btn btn-outline btn-sm" data-onboard="noweather">${escapeHtml(t('weather.dismiss'))}</button>`,
   };
   el.innerHTML = `
     <h2 class="card-title" id="onboard-title">${escapeHtml(t('onboard.title'))}</h2>
@@ -1300,7 +1258,7 @@ function renderBackupCard(onboarding) {
   const show = needsBackup();
   $('#backup-card').hidden = !show || onboarding;
   if (show) $('#backup-body').textContent = t('backup.body', { n: store.getRecords().length });
-  $('#btn-backup').disabled = !authReady;
+  $('#btn-backup').disabled = !authReady();
 }
 
 // 新使用者（還沒有任何紀錄）在首頁看到一句理念，有紀錄後就收起來
@@ -1351,33 +1309,14 @@ function copyAiPrompt() {
   navigator.clipboard?.writeText(aiPrompt).then(() => toast(t('ai.copied'))).catch(() => {});
 }
 
-// ---------- 加到主畫面 ----------
+// ---------- 字體大小、下載 App（共用的卡片） ----------
 
-// Chrome / Edge / Android 會先發出 beforeinstallprompt，留著等使用者按按鈕時再顯示
-let installPrompt = null;
-const isStandalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
-const isIOS = () => /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-
-function renderInstall() {
-  $('#install-row').hidden = isStandalone();
-}
-
-async function install() {
-  if (installPrompt) {
-    installPrompt.prompt();
-    const { outcome } = await installPrompt.userChoice;
-    installPrompt = null;
-    if (outcome === 'accepted') toast(t('install.done'));
-    return;
-  }
-  // 不支援直接安裝：依裝置顯示步驟
-  const steps = isIOS()
-    ? [`${icon('share')} ${escapeHtml(t('install.ios1'))}`, `${icon('addBox')} ${escapeHtml(t('install.ios2'))}`]
-    : /Android/i.test(navigator.userAgent)
-      ? [escapeHtml(t('install.android'))]
-      : [escapeHtml(t('install.desktop', { key: /Mac/i.test(navigator.platform) ? '⌘ + D' : 'Ctrl + D' }))];
-  $('#install-steps').innerHTML = steps.map((s) => `<li>${s}</li>`).join('');
-  $('#install-dialog').showModal();
+// 每次畫的時候才取字：換語言、能不能直接安裝變了就重畫
+function renderDeviceCards() {
+  const box = $('#device-cards');
+  box.innerHTML = fontSizeCard() + installCard();
+  applySharedIcons(box); // 共用卡片的圖示（#i-* sprite）；網站自己的圖示是 icons.js 的 applyIcons
+  initSegmented(box);
 }
 
 // ---------- 分享網站 ----------
@@ -1421,7 +1360,7 @@ function renderSettings() {
   $('#btn-demo').textContent = t(store.isDemo() ? 'demo.exit' : 'demo.enter');
   $('#weather-toggle').checked = weather.getPref() === 'on';
   // 試算表裡有 health_daily 分頁才顯示（已開啟的也顯示，才關得掉）
-  $('#health-card').hidden = store.isDemo() || !(health.getPref() || sheet?.hasTab(health.DAILY_SHEET));
+  $('#health-card').hidden = store.isDemo() || !(health.getPref() || lastSheet?.hasTab(health.DAILY_SHEET));
   $('#health-toggle').checked = health.getPref();
   renderThemeChoice();
   const email = auth.getEmail();
@@ -1430,13 +1369,13 @@ function renderSettings() {
   $('#btn-clear').disabled = !store.getRecords().length;
   $('#btn-export').disabled = !store.getRecords().length;
   const link = $('#sheet-link');
-  link.hidden = !sheet;
-  if (sheet) link.href = sheet.url;
+  const url = sync.sheetURL();
+  link.hidden = !url;
+  if (url) link.href = url;
 }
 
 function render() {
   renderSync();
-  renderInstall();
   renderOngoing();
   renderHomeSummary();
   const onboarding = renderOnboarding();
@@ -1455,6 +1394,7 @@ function refreshLanguage() {
   $('#footer-version').textContent = `v${APP_VERSION}`;
   $('#app-version').textContent = t('settings.version', { v: APP_VERSION });
   buildFormOptions();
+  renderDeviceCards();
   render();
 }
 
@@ -1498,10 +1438,9 @@ function bindEvents() {
     $('#sources-card').scrollIntoView({ block: 'start' });
   });
   $('#btn-signout').addEventListener('click', openSignOut);
-  $('#btn-signout-confirm').addEventListener('click', signOut);
   $('#btn-quick-start').addEventListener('click', quickStart);
   $('#btn-full').addEventListener('click', () => openForm(null));
-  $('#fab').addEventListener('click', () => openForm(null));
+  $('#btn-fab').addEventListener('click', () => openForm(null));
 
   $('#ongoing').addEventListener('click', (e) => {
     const btn = e.target.closest('button[data-action], button[data-intensity]');
@@ -1546,7 +1485,7 @@ function bindEvents() {
     });
   }
 
-  $('#record-form').addEventListener('submit', submitForm);
+  $('#record-form').addEventListener('submit', (e) => { e.preventDefault(); guardSubmit($('#record-form'), submitForm, { error: null }); });
   f.end_unknown.addEventListener('change', syncEndUnknown);
   f.start.addEventListener('change', renderFormSleep);
   // 單選膠囊：點已選的那一個可以取消（radio 預設不能取消）
@@ -1627,21 +1566,18 @@ function bindEvents() {
 
   $('#btn-clear').addEventListener('click', openClearDialog);
   $('#btn-backup').addEventListener('click', signIn);
-  $('#btn-install').addEventListener('click', install);
-  window.addEventListener('beforeinstallprompt', (e) => {
-    e.preventDefault();
-    installPrompt = e;
-  });
-  window.addEventListener('appinstalled', () => {
-    installPrompt = null;
-    renderInstall();
+  onInstallChange(renderDeviceCards);
+  // 共用卡片、共用視窗的按鈕（data-action）；點視窗外面（暗色區域）關閉
+  document.addEventListener('click', (e) => {
+    const el = e.target.closest('[data-action="install"], [data-action="close-modal"]');
+    if (el?.dataset.action === 'install') install();
+    else if (el) closeModal();
+    if (e.target.matches('dialog.modal-overlay[open]')) e.target.close();
   });
   $('#btn-try-demo').addEventListener('click', enterDemo);
   $('#btn-demo-exit').addEventListener('click', exitDemo);
   $('#btn-demo').addEventListener('click', () => (store.isDemo() ? exitDemo() : enterDemo()));
   $('#btn-share').addEventListener('click', shareSite);
-  $('#clear-input').addEventListener('input', onClearInput);
-  $('#clear-form').addEventListener('submit', confirmClear);
 
   $('#btn-import').addEventListener('click', openImport);
   $('#btn-copy-prompt').addEventListener('click', copyPrompt);
@@ -1656,7 +1592,7 @@ function bindEvents() {
     previewImport();
   });
   $('#btn-export').addEventListener('click', exportRecords);
-  $('#import-form').addEventListener('submit', confirmImport);
+  $('#import-form').addEventListener('submit', (e) => { e.preventDefault(); guardSubmit($('#import-form'), confirmImport, { error: null }); });
 
   const langSelect = $('#lang-select');
   langSelect.innerHTML = Object.entries(LANGS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('');
@@ -1668,9 +1604,8 @@ function bindEvents() {
   document.querySelectorAll('.nav button').forEach((b) => b.addEventListener('click', () => showView(b.dataset.view)));
   initTabbar({ tabs: '.nav', mobile: '(max-width: 899px)' }); // 手機分頁列往下滑縮成左下角小圓
 
-  window.addEventListener('online', () => { trySync().finally(fillWeather); });
-  window.addEventListener('offline', () => { syncState = 'offline'; renderSync(); });
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') trySync(); });
+  window.addEventListener('online', () => { Promise.resolve(trySync()).finally(fillWeather); });
+  window.addEventListener('offline', renderSync);
   store.onChange(render);
 }
 
@@ -1680,16 +1615,28 @@ async function init() {
   await initI18n();
   $('#lang-select').value = getLang();
   refreshLanguage();
-  const { build } = document.documentElement.dataset; // 只有發布的網站有（tools/build.mjs）；本機直接開原始檔不用 service worker
-  if (build && 'serviceWorker' in navigator) watchForUpdate({ build, ...updateUI }).catch((e) => console.warn('SW', e));
-  try {
-    await auth.initAuth();
-    authReady = true;
-  } catch (e) {
-    console.warn('GIS unavailable (offline?)', e); // 離線時仍可本機記錄
-  }
+  initListTables(); // 手機上 m-list 表格每格前面加欄名
+  watchForUpdate(updateUI);
+  sync.onStatus(() => renderSync());
+  sync.onRemoteChange(() => { render(); fillWeather(); });
+  sync.addSyncStep(async ({ sheet, token }) => { await syncHealth(sheet, token); return false; });
+  db.onConflict((table, conflicts) => { if (table === 'records') toast(t('sync.conflicts', { n: conflicts.length }), 6000); });
+  db.onSaveError((e) => { if (e) saveFailed(e); });
+  // 換了 Google 帳號、這台還有前一個帳號的紀錄：問過才清掉（不會傳進新帳號的試算表）
+  // 用共用的確認視窗（文字是共用檔的 sync.switchConfirm*，跟著目前的語言）；按 ✕、取消、點外面都算不換
+  sync.onAccountChange(({ from, to, pending }) => new Promise((resolve) => {
+    let ok = false;
+    confirmModal({
+      title: t('account.switchTitle'),
+      body: `<p>${esc(tr(pending > 0 ? 'sync.switchConfirmPending' : 'sync.switchConfirm', { from, to, n: pending }))}</p>`,
+      label: t('account.switchButton'),
+      run: () => { ok = true; health.clearDays(); },
+    });
+    modal.addEventListener('close', () => resolve(ok), { once: true });
+  }));
+  await sync.initSync(); // 有權杖就開始同步（離線、Google 沒載入也照常在本機記錄）
   render();
-  trySync().finally(fillWeather); // 先拉一次雲端最新資料再補天氣
+  fillWeather();
 }
 
 init();

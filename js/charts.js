@@ -111,7 +111,7 @@ export function tableView(summary, head, rows) {
   return `
     <details class="table-view">
       <summary>${esc(summary)}</summary>
-      <div class="table-wrap"><table>
+      <div class="table-wrap"><table class="scroll-grid">
         <thead><tr>${head.map((h, i) => `<th${i ? ' class="num"' : ''}>${esc(h)}</th>`).join('')}</tr></thead>
         <tbody>${rows.map((r) => `<tr>${r.map((c, i) => (i ? `<td class="num">${esc(c)}</td>` : `<th scope="row">${esc(c)}</th>`)).join('')}</tr>`).join('')}</tbody>
       </table></div>

@@ -57,7 +57,7 @@ export function createMedEditor(root, { t, getFrequent, makeDose, getStart }) {
       <div class="chips med-quick">
         ${quick.map((c) => `<button type="button" class="chip-btn" data-add="${c}">＋ ${esc(t(`med.${c}`))}</button>`).join('')}
       </div>
-      <select class="med-add" aria-label="${esc(t('form.addMed'))}">
+      <select class="med-add" data-keep-select aria-label="${esc(t('form.addMed'))}">
         <option value="">${esc(t('form.addMed'))}</option>
         ${groups}
         <option value="other_med">${esc(t('med.other_med'))}</option>

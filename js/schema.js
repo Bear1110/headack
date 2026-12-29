@@ -6,11 +6,7 @@
 // - 時間一律存 ISO 本地時間字串（YYYY-MM-DDTHH:mm）。
 // - 多選欄位以「;」分隔的固定代碼儲存。
 
-export const SCHEMA_VERSION = 1;
-
-// 固定 sheetId：建立試算表時指定，之後即使使用者改了分頁名稱也找得到
-export const RECORDS_SHEET_ID = 0;
-export const SETTINGS_SHEET_ID = 1;
+// 試算表的分頁編號、欄位型別在 js/config.js 的 TABLES（共用的 db.js 讀那裡）。這裡是欄位順序與說明。
 
 export const RECORD_COLUMNS = [
   'id',
@@ -36,8 +32,6 @@ export const RECORD_COLUMNS = [
   'end_unknown', // '1' = 已經結束，但忘了什麼時候（end 一定是空白）。後來才加的，放最後：舊試算表會自動補在最右邊
 ];
 
-export const MULTI_FIELDS = ['locations', 'pain_quality', 'aura', 'symptoms', 'triggers'];
-export const NUMERIC_FIELDS = ['intensity', 'pressure_hpa', 'pressure_change_24h', 'temp_c', 'humidity_pct'];
 
 // 藥物目錄。顯示名稱在 locales 的 med.<code>。
 // category 決定用藥過度提醒的門檻（ICHD-3）：simple 一般止痛藥 ≥15 天/月；其他類 ≥10 天/月。
@@ -152,33 +146,19 @@ export function normalizeMeds(v) {
   return parseMeds(v.map((m) => (typeof m === 'string' ? m : serializeMeds([m]))).join(';'));
 }
 
-// ---------- 列 ↔ 物件 ----------
+// ---------- 存進本機、寫進試算表 ----------
+// 讀寫試算表、型別轉換由共用的 db.js／cloud/sheets.js 做（js/config.js 的 TABLES.records）；這裡只放 headack 自己的規則。
 
-// 物件 → 依標題列順序排出的一列
-export function recordToRow(record, headers) {
-  return headers.map((h) => {
-    if (!h) return null; // 沒有標題的欄位不是我們的：Sheets API 遇到 null 會略過那一格，不會清掉
-    const v = record[h];
-    if (h === 'meds') return serializeMeds(v);
-    if (v == null) return '';
-    if (Array.isArray(v)) return v.join(';');
-    if (typeof v === 'number') return v;
-    return String(v);
-  });
-}
+// 用藥寫進試算表的樣子（「代碼:用量:時機[:自訂名稱][:@服藥時間]」以 ; 分隔）
+export const MEDS_FORMAT = { meds: serializeMeds };
 
-// 一列 → 物件；ID 為空或格式不符的列回傳 null（讀取時略過）
-export function rowToRecord(row, headers) {
-  const r = {};
-  headers.forEach((h, i) => {
-    if (!h) return;
-    r[h] = row[i] ?? '';
-  });
-  if (!r.id) return null;
-  for (const f of MULTI_FIELDS) r[f] = r[f] ? String(r[f]).split(';').filter(Boolean) : [];
-  r.meds = parseMeds(r.meds);
-  for (const f of NUMERIC_FIELDS) r[f] = r[f] === '' || r[f] == null ? null : Number(r[f]);
-  return normalizeRecord(r);
+// 用藥整理成固定的樣子（每筆都是 { code, amount, timing, name, at }，順序一樣）：
+// 逐格合併時「這格有沒有被別台改過」是比內容，同樣的用藥不能因為欄位順序不同就算改過
+export const canonicalMeds = (v) => parseMeds(serializeMeds(normalizeMeds(v)));
+
+// 共用 db.js 每次轉完型別後呼叫（本機存檔、試算表讀進來、舊快取搬移都會經過）
+export function normalizeStoredRecord(r) {
+  return normalizeRecord({ ...r, meds: canonicalMeds(r.meds) });
 }
 
 // 整理成一致的樣子，下游就不必各自防守：

@@ -1,112 +1,147 @@
-// 版面檢查與截圖：用假資料（示範資料＋合成的健康數據）灌進 localStorage，
-// 在 360 / 390 / 768 / 1440 寬度打開每個分頁，量：
-//   1. 有沒有左右捲動（內容比畫面寬）
-//   2. 觸控裝置上可以點的東西是否至少 44×44 px
-// 並把每一頁拍成 PNG。不會碰到任何真實帳號或試算表。
+// 用無頭 Edge（Windows）／Chrome 開網站、逐頁截圖（電腦 1280 寬＋手機 390 寬），並回報畫面上的錯誤。
+// UI 改完一定跑一次，自己看截圖（見 docs/ui-guidelines.md）。
 //
-// 需要 Playwright（本 repo 不帶 node_modules）：
-//   npm i --prefix /某個暫存目錄 playwright
-//   PLAYWRIGHT=/某個暫存目錄/node_modules/playwright/index.mjs node tools/shot.mjs [輸出目錄] [網站根目錄]
-// 網站根目錄預設是這個 repo；拿舊版的 git worktree 當根目錄就能拍改版前的畫面。
-// 有任何頁面左右捲動或觸控目標太小時，結束代碼為 1。
+// 用法：
+//   1. 先開本機伺服器：python -m http.server 8765 --bind 127.0.0.1（在專案資料夾裡）
+//   2. node tools/shot.mjs <輸出資料夾> http://localhost:8765/ "#items" "#settings"
+//      → <輸出資料夾>/d-items.png、m-items.png …，最後印出 console error
+//   瀏覽器自動找（見 candidates()），找不到或想換就設 BROWSER=<瀏覽器執行檔路徑>
+// 需要點按鈕、填表單的測試：複製這支，在 ★ 那段用 evalJS() 操作畫面。
 
-import { mkdir, writeFile } from 'node:fs/promises';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { fixtureRecords, fixtureHealth, startServer, seedScript } from './fixture.mjs';
+import { spawn } from 'node:child_process';
+import { writeFileSync, mkdirSync, existsSync, readdirSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { resolve } from 'node:path';
 
-const repo = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
-const out = path.resolve(process.argv[2] ?? 'shots');
-const root = path.resolve(process.argv[3] ?? repo);
-const { chromium } = await import(process.env.PLAYWRIGHT ?? 'playwright');
+const [OUT, BASE = 'http://localhost:8765/', ...HASHES] = process.argv.slice(2);
+if (!OUT) { console.error('用法：node tools/shot.mjs <輸出資料夾> <網址> "#頁面" …'); process.exit(1); }
+mkdirSync(OUT, { recursive: true });
+if (typeof WebSocket === 'undefined') { console.error('Node 20 要加 --experimental-websocket（或換 Node 22 以上）：node --experimental-websocket tools/shot.mjs …'); process.exit(1); }
+/** 每個平台一串候選，挑第一個存在的。Mac 的 Edge／Chrome 在無頭模式常常起不來，優先用 Playwright 下載過的 chrome-headless-shell（最新版） */
+function candidates() {
+  if (process.platform === 'win32') return ['C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', 'C:/Program Files/Google/Chrome/Application/chrome.exe'];
+  if (process.platform !== 'darwin') return ['/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser'];
+  const pw = `${homedir()}/Library/Caches/ms-playwright`;
+  const ver = (n) => Number(n.split('-').pop());
+  let shells = [];
+  try {
+    shells = readdirSync(pw).filter((n) => n.startsWith('chromium_headless_shell-')).sort((x, y) => ver(y) - ver(x))
+      .map((d) => `${pw}/${d}/chrome-headless-shell-mac-${process.arch === 'arm64' ? 'arm64' : 'x64'}/chrome-headless-shell`);
+  } catch { /* 沒有 Playwright */ }
+  return [...shells, '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge'];
+}
+const BROWSER = process.env.BROWSER ?? candidates().find(existsSync);
+if (!BROWSER) { console.error('找不到瀏覽器：裝 Chrome，或設 BROWSER=<瀏覽器執行檔路徑>'); process.exit(1); }
+const PORT = 9300 + Math.floor(Math.random() * 500); // 每次換一個，避免上次沒關乾淨的瀏覽器佔住
+const browser = spawn(BROWSER, ['--headless=new', '--no-sandbox', `--remote-debugging-port=${PORT}`, `--user-data-dir=${resolve(OUT, 'profile')}`, '--no-first-run', 'about:blank'], { stdio: 'ignore' });
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-const WIDTHS = [360, 390, 768, 1440];
-const VIEWS = ['log', 'list', 'calendar', 'stats', 'settings'];
-const MIN_TAP = 44;
-
-const { base, stop } = await startServer(root);
-
-// ---------- 量測 ----------
-
-// 在頁面裡執行：回傳左右捲動與太小的觸控目標
-function measure(minTap) {
-  const doc = document.scrollingElement;
-  const overflow = doc.scrollWidth - doc.clientWidth;
-  const small = [];
+let target;
+for (let i = 0; i < 150 && !target; i++) {
+  try { target = (await (await fetch(`http://127.0.0.1:${PORT}/json/list`)).json()).find((t) => t.type === 'page'); } catch { /* 還沒起來 */ }
+  if (!target) await sleep(200);
+}
+if (!target) { console.error('瀏覽器沒有啟動'); process.exit(1); }
+const ws = new WebSocket(target.webSocketDebuggerUrl);
+await new Promise((r) => ws.addEventListener('open', r));
+let seq = 0;
+const waiting = new Map();
+const errors = [];
+ws.addEventListener('message', (ev) => {
+  const m = JSON.parse(ev.data);
+  if (m.id && waiting.has(m.id)) { waiting.get(m.id)(m); waiting.delete(m.id); }
+  if (m.method === 'Runtime.exceptionThrown') errors.push(m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text);
+  if (m.method === 'Runtime.consoleAPICalled' && ['error', 'warning'].includes(m.params.type)) errors.push(m.params.args.map((a) => a.value ?? a.description).join(' '));
+  if (m.method === 'Log.entryAdded' && m.params.entry.level === 'error') errors.push(m.params.entry.text);
+});
+const send = (method, params = {}) => new Promise((res) => { const id = ++seq; waiting.set(id, res); ws.send(JSON.stringify({ id, method, params })); });
+/** 在頁面裡執行 JS（可以 await），回傳結果 */
+export const evalJS = async (expr) => {
+  const r = await send('Runtime.evaluate', { expression: expr, awaitPromise: true, returnByValue: true });
+  if (r.result?.exceptionDetails) errors.push('eval: ' + (r.result.exceptionDetails.exception?.description || r.result.exceptionDetails.text));
+  return r.result?.result?.value;
+};
+const size = async (w, h) => {
+  await send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: w < 600 });
+  await send('Emulation.setTouchEmulationEnabled', { enabled: w < 600, maxTouchPoints: 5 }); // 手機是手指點（pointer: coarse）：44px 的規則才會生效
+};
+/**
+ * 手機上太小、手指點不到的東西（< 44×44px）：回傳前幾個的名稱和大小。來源：headack 的 tools/shot.mjs（比只看 .btn 抓得多）。
+ * 看所有按鈕、連結按鈕、欄位、展開列、一排按鈕的選項；勾選框看整個 label；一句話裡的文字連結不算（WCAG 2.5.8 的例外）。
+ * 開著視窗時只看視窗裡的
+ */
+const smallTargets = () => evalJS(`(() => {
+  const scope = document.querySelector('dialog[open]') || document.body;
   const seen = new Set();
-  const targets = document.querySelectorAll('button, a[href], select, input:not([type=hidden]), [role=radio], [role=tab], summary, label.chip, label.switch-row');
-  for (const el of targets) {
-    // 只看畫面上看得到、而且使用者會去點的東西
-    if (el.closest('[hidden], dialog:not([open]), .counter') || !el.getClientRects().length) continue;
-    const box = el.closest('label') ?? el; // 勾選框以整個 label 當觸控範圍
+  const out = [];
+  for (const el of scope.querySelectorAll('button, a[href], select, input:not([type=hidden]), [role=radio], [role=tab], summary')) {
+    if (el.closest('[hidden], dialog:not([open]), [popover]:not(:popover-open)') || !el.getClientRects().length) continue;
+    const box = el.closest('label') ?? el;
     if (seen.has(box)) continue;
     seen.add(box);
+    const st = getComputedStyle(box);
+    if (st.visibility === 'hidden' || st.display === 'none' || st.opacity === '0') continue;
+    if (box.tagName === 'A' && st.display === 'inline' && !box.classList.contains('btn')) continue;
     const r = box.getBoundingClientRect();
-    if (r.width === 0 || r.height === 0) continue;
-    const style = getComputedStyle(box);
-    if (style.visibility === 'hidden' || style.display === 'none') continue;
-    // 段落裡的文字連結不算（WCAG 2.5.8 例外：inline）
-    if (box.tagName === 'A' && style.display === 'inline') continue;
-    if (r.width < minTap - 0.5 || r.height < minTap - 0.5) {
-      small.push(`${box.tagName.toLowerCase()}${box.id ? `#${box.id}` : ''}${box.className ? `.${String(box.className).split(' ').join('.')}` : ''} "${(box.textContent || box.getAttribute('aria-label') || '').trim().slice(0, 24)}" ${Math.round(r.width)}×${Math.round(r.height)}`);
+    if (r.width && r.height && (r.width < 43.5 || r.height < 43.5)) {
+      const name = box.tagName.toLowerCase() + (typeof box.className === 'string' && box.className ? '.' + box.className.trim().split(/\\s+/)[0] : '');
+      out.push(name + ' 「' + (box.textContent || box.getAttribute('aria-label') || '').trim().slice(0, 12) + '」 ' + Math.round(r.width) + '×' + Math.round(r.height));
     }
   }
-  return { overflow, small };
-}
-
-await mkdir(out, { recursive: true });
-const browser = await chromium.launch();
-const records = await fixtureRecords(root);
-const health = await fixtureHealth(root);
-const report = [];
-let problems = 0;
-
-for (const width of WIDTHS) {
-  const mobile = width < 900;
-  const context = await browser.newContext({
-    viewport: { width, height: mobile ? 800 : 900 },
-    deviceScaleFactor: 2,
-    isMobile: mobile,
-    hasTouch: mobile,
-    colorScheme: 'dark',
-    locale: 'zh-TW',
-    serviceWorkers: 'block',
+  return out.slice(0, 6).join('、');
+})()`);
+/**
+ * 手機畫面左右捲、或有東西超出螢幕被切掉（body 是 overflow-x: clip，捲不到所以看不出來）：回傳前幾個的名稱，沒有就是 ''。
+ * 自己能左右滑的框（表格的 .table-wrap、一排按鈕）裡面的不算。來源：finance-watcher、shopdesk 都踩過表格把整頁撐寬。
+ * 跟模擬的寬度 w 比：手機模式下太寬的內容會把 innerWidth 一起撐大，跟 innerWidth 比就抓不到
+ */
+const offEdge = (w) => evalJS(`(() => {
+  const W = ${w};
+  const inScroller = (el) => { for (let a = el.parentElement; a && a !== document.body; a = a.parentElement) if (['auto', 'scroll', 'hidden', 'clip'].includes(getComputedStyle(a).overflowX)) return true; return false; };
+  const wide = [...document.querySelectorAll('body *')].filter((el) => {
+    const r = el.getBoundingClientRect();
+    if (!r.width || !r.height || (r.right <= W + 1 && r.left >= -1)) return false;
+    const st = getComputedStyle(el);
+    return st.visibility !== 'hidden' && st.position !== 'fixed' && !el.closest('[hidden], dialog:not([open]), [popover]') && !inScroller(el);
   });
-  await context.addInitScript(seedScript, { records, health, onboarding: 'done' });
-  // Google 登入腳本擋掉：離線也能用，截圖時不需要
-  await context.route('https://accounts.google.com/**', (r) => r.abort());
-  await context.route('https://headack.goatcounter.com/**', (r) => r.abort());
-  const page = await context.newPage();
-  if (mobile) {
-    const cdp = await context.newCDPSession(page);
-    await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
-  }
-  const errors = [];
-  page.on('pageerror', (e) => errors.push(e.message));
-  await page.goto(`${base}/index.html`);
-  await page.waitForTimeout(600);
-  for (const view of VIEWS) {
-    await page.evaluate((v) => document.querySelector(`.nav button[data-view="${v}"]`).click(), view);
-    await page.waitForTimeout(400);
-    const m = await page.evaluate(measure, MIN_TAP);
-    const file = `${String(width).padStart(4, '0')}-${view}.png`;
-    await page.screenshot({ path: path.join(out, file), fullPage: true });
-    const bad = m.overflow > 0 || (mobile && m.small.length);
-    if (bad) problems += 1;
-    report.push({ width, view, overflow: m.overflow, small: mobile ? m.small : [], file });
-  }
-  if (errors.length) {
-    problems += 1;
-    report.push({ width, errors });
-  }
-  await context.close();
-}
+  // 太寬的那個把整頁撐寬後，右邊的東西都會跟著超出：只列最外層的，最寬的（最可能是原因）排前面
+  const set = new Set(wide);
+  const out = wide.filter((el) => { for (let a = el.parentElement; a; a = a.parentElement) if (set.has(a)) return false; return true; })
+    .map((el) => [el, el.getBoundingClientRect().right]).sort((a, b) => b[1] - a[1])
+    .map(([el]) => el.tagName.toLowerCase() + (typeof el.className === 'string' && el.className ? '.' + el.className.split(' ')[0] : ''));
+  if (document.documentElement.scrollWidth > W) out.unshift('整頁');
+  return out.slice(0, 3).join('、');
+})()`);
+const shot = async (name, full = true) => {
+  await sleep(300);
+  const r = await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: full });
+  writeFileSync(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64'));
+};
 
-await browser.close();
-stop();
-await writeFile(path.join(out, 'report.json'), JSON.stringify(report, null, 2));
-for (const r of report) {
-  if (r.errors) console.log(`${r.width}px page errors: ${r.errors.join(' | ')}`);
-  else console.log(`${String(r.width).padStart(4)}px ${r.view.padEnd(9)} overflow=${r.overflow} small=${r.small.length}${r.small.length ? `\n    ${r.small.join('\n    ')}` : ''}`);
+await send('Runtime.enable'); await send('Log.enable'); await send('Page.enable');
+await size(1280, 900);
+await send('Page.navigate', { url: BASE });
+await sleep(1500);
+await evalJS('window.print = () => {}; window.confirm = () => true;'); // 列印、確認視窗不要卡住
+
+// ★ 在這裡加操作，例如：await evalJS(`document.querySelector('[data-action=new-item]').click()`); await shot('d-new-item', false);
+
+const hashes = HASHES.length ? HASHES : ['#'];
+for (const [w, h, prefix] of [[1280, 900, 'd'], [390, 844, 'm']]) {
+  await size(w, h);
+  for (const hash of hashes) {
+    await evalJS(`location.hash = ${JSON.stringify(hash)}`);
+    await sleep(400);
+    await shot(`${prefix}-${hash.replace(/[^a-z0-9]+/gi, '') || 'home'}`);
+    if (prefix === 'm') {
+      const small = await smallTargets();
+      if (small) errors.push(`手機 ${hash} 點的範圍不到 44×44px：${small}`);
+      const wide = await offEdge(w);
+      if (wide) errors.push(`手機 ${hash} 超出螢幕（要左右捲或被切掉）：${wide}`);
+    }
+  }
 }
-process.exit(problems ? 1 : 0);
+console.log('錯誤：', errors.length ? errors.join('\n') : '無');
+ws.close();
+browser.kill();
+process.exit(errors.length ? 1 : 0);

@@ -12,7 +12,10 @@
   };
   const apply = () => {
     const p = pref();
-    document.documentElement.dataset.theme = p === 'system' ? (media.matches ? 'dark' : 'light') : p;
+    const theme = p === 'system' ? (media.matches ? 'dark' : 'light') : p;
+    document.documentElement.dataset.theme = theme;
+    // 瀏覽器頂部跟頁首同色（--bg-secondary）：index.html 寫的是淺色那個，深色時換掉
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'dark' ? '#1e2024' : '#ffffff');
   };
   apply();
   media.addEventListener('change', apply); // 跟隨系統時，系統切換就跟著換

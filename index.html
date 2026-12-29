@@ -7,7 +7,7 @@
   <meta http-equiv="Content-Security-Policy" content="
     default-src 'self';
     script-src 'self' https://accounts.google.com/gsi/client;
-    style-src 'self' https://accounts.google.com/gsi/style;
+    style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style;
     frame-src https://accounts.google.com/gsi/;
     connect-src 'self' https://accounts.google.com/gsi/ https://sheets.googleapis.com https://www.googleapis.com https://api.open-meteo.com;
     img-src 'self' data: https://headack.goatcounter.com;
@@ -49,12 +49,13 @@
     "image": "https://bear1110.github.io/headack/icons/og-image.png"
   }
   </script>
-  <meta name="theme-color" content="#3b5bdb">
+  <meta name="theme-color" content="#ffffff">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/logo.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
   <script src="js/theme.js"></script>
-  <link rel="stylesheet" href="css/styles.css">
+  <link rel="stylesheet" href="css/style.css">
+  <link rel="stylesheet" href="css/site.css">
   <script id="gis" src="https://accounts.google.com/gsi/client" async></script>
   <script type="module" src="js/app.js"></script>
 </head>
@@ -64,17 +65,17 @@
     <h1 class="brand"><img src="icons/logo.png" alt="" width="34" height="34"><span>headack</span></h1>
     <!-- 手機：固定在畫面底部的分頁列；桌機：標題列中的分頁 -->
     <nav class="nav">
-      <button data-view="log" class="active"><span class="nav-icon" data-icon="log"></span><span data-i18n="nav.log">Log</span></button>
-      <button data-view="list"><span class="nav-icon" data-icon="list"></span><span data-i18n="nav.list">History</span></button>
-      <button data-view="calendar"><span class="nav-icon" data-icon="calendar"></span><span data-i18n="nav.calendar">Calendar</span></button>
-      <button data-view="stats"><span class="nav-icon" data-icon="stats"></span><span data-i18n="nav.stats">Stats</span></button>
-      <button data-view="settings"><span class="nav-icon" data-icon="settings"></span><span data-i18n="nav.settings">Settings</span></button>
+      <button type="button" data-view="log" class="active"><span class="nav-icon" data-icon="log"></span><span data-i18n="nav.log">Log</span></button>
+      <button type="button" data-view="list"><span class="nav-icon" data-icon="list"></span><span data-i18n="nav.list">History</span></button>
+      <button type="button" data-view="calendar"><span class="nav-icon" data-icon="calendar"></span><span data-i18n="nav.calendar">Calendar</span></button>
+      <button type="button" data-view="stats"><span class="nav-icon" data-icon="stats"></span><span data-i18n="nav.stats">Stats</span></button>
+      <button type="button" data-view="settings"><span class="nav-icon" data-icon="settings"></span><span data-i18n="nav.settings">Settings</span></button>
     </nav>
     <div class="top-actions">
     <div class="sync">
       <span id="sync-status" class="sync-status"></span>
-      <button id="btn-signin" class="btn small" hidden data-i18n="auth.signIn">Sign in with Google</button>
-      <button id="btn-sync" class="btn small ghost" hidden data-i18n="sync.now">Sync now</button>
+      <button type="button" id="btn-signin" class="btn btn-primary btn-sm" hidden data-i18n="auth.signIn">Sign in with Google</button>
+      <button type="button" id="btn-sync" class="btn btn-sm btn-outline" hidden data-i18n="sync.now">Sync now</button>
     </div>
     </div>
   </header>
@@ -82,7 +83,7 @@
   <div id="banner" class="banner" hidden></div>
   <div id="demo-banner" class="demo-banner" hidden>
     <span data-i18n="demo.banner"></span>
-    <button type="button" id="btn-demo-exit" class="btn small" data-i18n="demo.exit"></button>
+    <button type="button" id="btn-demo-exit" class="btn btn-primary btn-sm" data-i18n="demo.exit"></button>
   </div>
 
   <main>
@@ -91,7 +92,7 @@
     <section id="view-log" class="view">
       <!-- 各資料來源的狀態（點了到設定的「資料來源」） -->
       <button type="button" id="source-strip" class="source-strip" hidden></button>
-      <button id="btn-quick-start" class="btn huge">
+      <button type="button" id="btn-quick-start" class="btn huge">
         <img class="huge-logo" src="icons/bear.webp" alt="" width="120" height="113">
         <span data-i18n="log.start">Headache started</span>
         <small data-i18n="log.startHint"></small>
@@ -105,19 +106,19 @@
       <div id="backup-card" class="card backup-card" hidden>
         <h2 class="card-title"><span data-icon="cloudOff"></span><span data-i18n="backup.title"></span></h2>
         <p id="backup-body"></p>
-        <button type="button" id="btn-backup" class="btn" data-i18n="backup.button"></button>
+        <button type="button" id="btn-backup" class="btn btn-primary" data-i18n="backup.button"></button>
       </div>
       <p id="tagline" class="tagline" hidden data-i18n="about.tagline"></p>
-      <button type="button" id="btn-try-demo" class="btn ghost wide" hidden data-i18n="demo.try"></button>
+      <button type="button" id="btn-try-demo" class="btn btn-outline wide" hidden data-i18n="demo.try"></button>
       <div id="weather-prompt" class="card weather-prompt" hidden>
         <h2 data-i18n="weather.promptTitle"></h2>
         <p class="muted small" data-i18n="weather.promptBody"></p>
         <div class="actions">
-          <button type="button" id="btn-weather-on" class="btn" data-i18n="weather.enable"></button>
-          <button type="button" id="btn-weather-off" class="btn ghost" data-i18n="weather.dismiss"></button>
+          <button type="button" id="btn-weather-on" class="btn btn-primary" data-i18n="weather.enable"></button>
+          <button type="button" id="btn-weather-off" class="btn btn-outline" data-i18n="weather.dismiss"></button>
         </div>
       </div>
-      <button id="btn-full" class="btn ghost wide btn-with-icon"><span data-icon="edit"></span><span data-i18n="log.full">Add full entry</span></button>
+      <button type="button" id="btn-full" class="btn btn-outline wide btn-with-icon"><span data-icon="edit"></span><span data-i18n="log.full">Add full entry</span></button>
     </section>
 
     <!-- 列表 -->
@@ -134,7 +135,7 @@
           <button type="button" role="radio" data-cal-mode="month" data-i18n="cal.modeMonth"></button>
           <button type="button" role="radio" data-cal-mode="year" data-i18n="cal.modeYear"></button>
         </div>
-        <button type="button" id="cal-today" class="btn ghost small" data-i18n="cal.today"></button>
+        <button type="button" id="cal-today" class="btn btn-outline btn-sm" data-i18n="cal.today"></button>
         <div class="cal-nav">
           <button type="button" id="cal-prev" class="pager-btn" data-i18n-attr="aria-label:cal.prev,title:cal.prev">‹</button>
           <div id="cal-label" class="cal-label"></div>
@@ -168,7 +169,7 @@
             <p id="account-email" class="muted small"></p>
             <p><a id="sheet-link" href="#" target="_blank" rel="noopener" hidden data-i18n="settings.openSheet"></a></p>
           </div>
-          <button id="btn-signout" class="btn ghost small" hidden data-i18n="auth.signOut"></button>
+          <button type="button" id="btn-signout" class="btn btn-outline btn-sm" hidden data-i18n="auth.signOut"></button>
         </div>
       </div>
 
@@ -177,7 +178,7 @@
           <div class="set-text">
             <h2 class="card-title"><span data-icon="cloud"></span><span data-i18n="src.title"></span></h2>
           </div>
-          <button type="button" id="btn-refresh" class="btn ghost small btn-with-icon" hidden></button>
+          <button type="button" id="btn-refresh" class="btn btn-outline btn-sm btn-with-icon" hidden></button>
           <ul id="sources-list" class="sources-list"></ul>
         </div>
       </div>
@@ -210,14 +211,14 @@
             <h2 class="card-title"><span data-icon="importIcon"></span><span data-i18n="import.title"></span></h2>
             <p class="muted small" data-i18n="import.desc"></p>
           </div>
-          <button id="btn-import" class="btn ghost small" data-i18n="import.button"></button>
+          <button type="button" id="btn-import" class="btn btn-outline btn-sm" data-i18n="import.button"></button>
         </div>
         <div class="set-row">
           <div class="set-text">
             <h2 class="card-title"><span data-icon="demo"></span><span data-i18n="demo.title"></span></h2>
             <p class="muted small" data-i18n="demo.desc"></p>
           </div>
-          <button type="button" id="btn-demo" class="btn ghost small"></button>
+          <button type="button" id="btn-demo" class="btn btn-outline btn-sm"></button>
         </div>
       </div>
 
@@ -241,15 +242,10 @@
             <button type="button" role="radio" data-theme-choice="dark" data-i18n="settings.themeDark"></button>
           </div>
         </div>
-        <!-- 已安裝（從主畫面開啟）時隱藏 -->
-        <div id="install-row" class="set-row" hidden>
-          <div class="set-text">
-            <h2 class="card-title"><span data-icon="install"></span><span data-i18n="install.button"></span></h2>
-            <p class="muted small" data-i18n="install.desc"></p>
-          </div>
-          <button type="button" id="btn-install" class="btn ghost small" data-i18n="install.action"></button>
-        </div>
       </div>
+
+      <!-- 字體大小、下載 App：共用的卡片（js/fontsize.js、js/install.js），換語言時重畫 -->
+      <div id="device-cards" class="device-cards"></div>
 
       <!-- 關於 -->
       <h3 class="settings-group" data-i18n="settings.groupMore"></h3>
@@ -259,7 +255,7 @@
             <h2 class="card-title"><span data-icon="share"></span><span data-i18n="share.title"></span></h2>
             <p class="muted small" data-i18n="share.desc"></p>
           </div>
-          <button type="button" id="btn-share" class="btn ghost small" data-i18n="share.button"></button>
+          <button type="button" id="btn-share" class="btn btn-outline btn-sm" data-i18n="share.button"></button>
         </div>
         <div class="set-row">
           <div class="set-text">
@@ -278,7 +274,7 @@
             <h2 class="card-title"><span data-icon="exportIcon"></span><span data-i18n="export.title"></span></h2>
             <p class="muted small" data-i18n="export.desc"></p>
           </div>
-          <button id="btn-export" class="btn ghost small" data-i18n="export.button"></button>
+          <button type="button" id="btn-export" class="btn btn-outline btn-sm" data-i18n="export.button"></button>
         </div>
       </div>
       <div class="card set-list danger-zone">
@@ -287,7 +283,7 @@
             <h2 class="card-title"><span data-icon="alert"></span><span data-i18n="danger.title"></span></h2>
             <p class="muted small" data-i18n="danger.clearDesc"></p>
           </div>
-          <button type="button" id="btn-clear" class="btn danger ghost small" data-i18n="danger.clear"></button>
+          <button type="button" id="btn-clear" class="btn btn-danger btn-sm" data-i18n="danger.clear"></button>
         </div>
       </div>
     </section>
@@ -301,7 +297,7 @@
   </main>
 
   <!-- 手機在列表、統計頁也能一鍵新增 -->
-  <button id="fab" class="fab" data-i18n-attr="aria-label:nav.add,title:nav.add">
+  <button type="button" id="btn-fab" class="fab" data-i18n-attr="aria-label:nav.add,title:nav.add">
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/></svg>
   </button>
 
@@ -311,7 +307,7 @@
       <div class="dialog-head">
         <button type="button" class="icon-btn dialog-close" data-close-dialog data-i18n-attr="aria-label:import.close">✕</button>
         <h2 id="form-title"></h2>
-        <button type="submit" class="btn small dialog-head-save" data-i18n="form.save"></button>
+        <button type="submit" class="btn btn-primary btn-sm dialog-head-save" data-i18n="form.save"></button>
       </div>
       <div class="dialog-body">
         <h3 class="form-section" data-i18n="form.secTime"></h3>
@@ -351,10 +347,10 @@
         <p id="form-error" class="error" hidden></p>
       </div>
       <div class="dialog-actions">
-        <button type="button" id="btn-delete" class="btn danger ghost" data-i18n="form.delete"></button>
+        <button type="button" id="btn-delete" class="btn btn-danger" data-i18n="form.delete"></button>
         <span class="spacer"></span>
-        <button type="button" id="btn-cancel" class="btn ghost" data-close-dialog data-i18n="form.cancel"></button>
-        <button type="submit" class="btn dialog-footer-save" data-i18n="form.save"></button>
+        <button type="button" id="btn-cancel" class="btn btn-outline" data-close-dialog data-i18n="form.cancel"></button>
+        <button type="submit" class="btn btn-primary dialog-footer-save" data-i18n="form.save"></button>
       </div>
     </form>
   </dialog>
@@ -371,9 +367,9 @@
 
         <h3 class="form-section" data-i18n="import.step1"></h3>
         <div class="ai-buttons">
-          <a id="ai-chatgpt" class="btn ghost" target="_blank" rel="noopener noreferrer" data-i18n="import.openChatgpt"></a>
-          <a id="ai-claude" class="btn ghost" target="_blank" rel="noopener noreferrer" data-i18n="import.openClaude"></a>
-          <button type="button" id="btn-copy-prompt" class="btn ghost" data-i18n="import.copyPrompt"></button>
+          <a id="ai-chatgpt" class="btn btn-outline" target="_blank" rel="noopener noreferrer" data-i18n="import.openChatgpt"></a>
+          <a id="ai-claude" class="btn btn-outline" target="_blank" rel="noopener noreferrer" data-i18n="import.openClaude"></a>
+          <button type="button" id="btn-copy-prompt" class="btn btn-outline" data-i18n="import.copyPrompt"></button>
         </div>
 
         <h3 class="form-section" data-i18n="import.step2"></h3>
@@ -385,9 +381,9 @@
         <div id="import-preview" class="import-preview"></div>
       </div>
       <div class="dialog-actions">
-        <button type="button" id="btn-import-close" class="btn ghost" data-close-dialog data-i18n="import.close"></button>
+        <button type="button" id="btn-import-close" class="btn btn-outline" data-close-dialog data-i18n="import.close"></button>
         <span class="spacer"></span>
-        <button type="submit" id="btn-import-confirm" class="btn" disabled></button>
+        <button type="submit" id="btn-import-confirm" class="btn btn-primary" disabled></button>
       </div>
     </form>
   </dialog>
@@ -408,72 +404,23 @@
         <fieldset class="field"><legend data-i18n="ai.count"></legend><div id="ai-counts" class="chips"></div></fieldset>
         <label class="switch-row"><input type="checkbox" id="ai-notes" checked><span data-i18n="ai.notes"></span></label>
         <div class="ai-buttons">
-          <a id="ai-open-chatgpt" class="btn" target="_blank" rel="noopener noreferrer" data-i18n="import.openChatgpt"></a>
-          <a id="ai-open-claude" class="btn" target="_blank" rel="noopener noreferrer" data-i18n="import.openClaude"></a>
-          <button type="button" id="ai-copy" class="btn ghost" data-i18n="ai.copy"></button>
+          <a id="ai-open-chatgpt" class="btn btn-primary" target="_blank" rel="noopener noreferrer" data-i18n="import.openChatgpt"></a>
+          <a id="ai-open-claude" class="btn btn-primary" target="_blank" rel="noopener noreferrer" data-i18n="import.openClaude"></a>
+          <button type="button" id="ai-copy" class="btn btn-outline" data-i18n="ai.copy"></button>
         </div>
         <p id="ai-hint" class="muted small"></p>
         <details class="table-view"><summary data-i18n="ai.preview"></summary><pre id="ai-preview" class="ai-preview"></pre></details>
       </div>
       <div class="dialog-actions">
         <span class="spacer"></span>
-        <button type="submit" class="btn ghost" data-i18n="import.close"></button>
+        <button type="submit" class="btn btn-outline" data-i18n="import.close"></button>
       </div>
     </form>
   </dialog>
 
-  <!-- 加到主畫面的說明（瀏覽器不支援直接安裝時） -->
-  <dialog id="install-dialog" class="confirm-dialog">
-    <form method="dialog">
-      <div class="dialog-body">
-        <h2 data-i18n="install.title"></h2>
-        <ol id="install-steps" class="install-steps"></ol>
-      </div>
-      <div class="dialog-actions">
-        <span class="spacer"></span>
-        <button type="submit" class="btn" data-i18n="import.close"></button>
-      </div>
-    </form>
-  </dialog>
-
-  <!-- 清空所有紀錄：需輸入確認文字 -->
-  <dialog id="clear-dialog" class="confirm-dialog">
-    <form id="clear-form" method="dialog">
-      <div class="dialog-body">
-        <h2 data-i18n="clear.title"></h2>
-        <p id="clear-body"></p>
-        <p id="clear-restore" class="warning small"></p>
-        <label class="field">
-          <span id="clear-hint"></span>
-          <input type="text" id="clear-input" autocomplete="off" autocapitalize="off" spellcheck="false">
-        </label>
-        <p id="clear-error" class="error" hidden></p>
-      </div>
-      <div class="dialog-actions">
-        <span class="spacer"></span>
-        <button type="button" id="btn-clear-cancel" class="btn ghost" data-close-dialog data-i18n="form.cancel"></button>
-        <button type="submit" id="btn-clear-confirm" class="btn danger-solid" disabled data-i18n="clear.confirm"></button>
-      </div>
-    </form>
-  </dialog>
-
-  <!-- 登出：說明會清掉這台裝置上的副本，還沒寫入試算表的會遺失 -->
-  <dialog id="signout-dialog" class="confirm-dialog">
-    <form method="dialog">
-      <div class="dialog-body">
-        <h2 data-i18n="signout.title"></h2>
-        <p id="signout-body"></p>
-        <p id="signout-pending" class="warning small" hidden></p>
-      </div>
-      <div class="dialog-actions">
-        <span class="spacer"></span>
-        <button type="submit" class="btn ghost" data-i18n="form.cancel"></button>
-        <button type="button" id="btn-signout-confirm" class="btn danger-solid"></button>
-      </div>
-    </form>
-  </dialog>
-
-  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+  <!-- 共用的視窗（js/ui.js 的 formModal／confirmModal／confirmTyped） -->
+  <dialog id="modal" class="modal-overlay"></dialog>
+  <div id="toast-container" popover="manual" role="status" aria-live="polite"></div>
   <!-- 瀏覽量計數（GoatCounter）：只是一張 1×1 圖片，不執行第三方程式碼、不設 Cookie、不含任何紀錄資料 -->
   <img class="counter" src="https://headack.goatcounter.com/count?p=/&amp;t=Headack" alt="" width="1" height="1" referrerpolicy="no-referrer">
 </body>

@@ -60,7 +60,7 @@ export function createStatsView(root, { t, getLang, getRecords, onAiAnalysis, em
         </div>
         <div class="filter-row">
           <div class="filter-group">
-            <span class="filter-label">${esc(t('st.types'))} <span class="filter-hint">${esc(t('st.typesHint'))}</span></span>
+            <span class="filter-label">${esc(t('st.types'))} <span class="filter-note">${esc(t('st.typesHint'))}</span></span>
             <div class="chips">
               <button type="button" class="chip-toggle" data-type="" aria-pressed="${!state.types.length}">${esc(t('st.allTypes'))}</button>
               ${OPTIONS.type.map((c) => {
@@ -71,7 +71,7 @@ export function createStatsView(root, { t, getLang, getRecords, onAiAnalysis, em
           </div>
           <label class="filter-group">
             <span class="filter-label">${esc(t('st.meds'))}</span>
-            <select data-meds>
+            <select data-meds data-keep-select>
               ${['all', 'with', 'without'].map((v) => `<option value="${v}" ${state.meds === v ? 'selected' : ''}>${esc(t(`st.meds_${v}`))}</option>`).join('')}
               ${medCodes.length ? `<optgroup label="${esc(t('st.medsOnly'))}">${medCodes.map((c) => `<option value="${c}" ${state.meds === c ? 'selected' : ''}>${esc(t(`med.${c}`))}</option>`).join('')}</optgroup>` : ''}
             </select>
@@ -135,7 +135,7 @@ export function createStatsView(root, { t, getLang, getRecords, onAiAnalysis, em
         <td class="num">${m.rated ? `${pct(m.effective, m.rated)} <span class="muted">(${m.rated})</span>` : '—'}</td>
       </tr>`).join('');
     return `
-      <div class="table-wrap"><table>
+      <div class="table-wrap"><table class="m-list">
         <thead><tr><th>${esc(t('st.colMed'))}</th><th class="num">${esc(t('st.colDays'))}</th><th class="num">${esc(t('st.colTotal'))}</th><th class="num">${esc(t('st.colMaxDay'))}</th><th class="num">${esc(t('st.colEffective'))}</th></tr></thead>
         <tbody>${rows}</tbody>
       </table></div>
@@ -250,7 +250,7 @@ export function createStatsView(root, { t, getLang, getRecords, onAiAnalysis, em
       return `<tr><th scope="row">${esc(monthLabel(m.ym, true))}${m.partial ? '*' : ''}</th>${cells}<td class="num">${m.medDays || ''}</td></tr>`;
     }).join('');
     const medByClass = cats.length ? `
-      <div class="table-wrap"><table>
+      <div class="table-wrap"><table class="scroll-grid">
         <thead><tr><th>${esc(t('st.colMonth'))}</th>${cats.map((c) => `<th class="num" title="${esc(t(`catDesc.${c}`))}">${esc(t(`cat.${c}`))}</th>`).join('')}<th class="num">${esc(t('st.colTotal'))}</th></tr></thead>
         <tbody>${medRows}</tbody>
       </table></div>
@@ -276,7 +276,7 @@ export function createStatsView(root, { t, getLang, getRecords, onAiAnalysis, em
     const c = a.cluster;
     const clusterHtml = c ? card(t('st.clusterTitle'), `
       <p>${esc(t('st.clusterSummary', { a: c.attacks, b: c.bouts.length, m: c.maxPerDay }))}</p>
-      <div class="table-wrap"><table>
+      <div class="table-wrap"><table class="m-list">
         <thead><tr><th>${esc(t('st.colBout'))}</th><th class="num">${esc(t('st.colBoutDays'))}</th><th class="num">${esc(t('st.colAttackDays'))}</th><th class="num">${esc(t('st.colMaxPerDay'))}</th></tr></thead>
         <tbody>${c.bouts.map((b) => `<tr><th scope="row">${esc(`${dateText(b.from)} – ${dateText(b.to)}`)}</th><td class="num">${b.length}</td><td class="num">${b.attackDays}</td><td class="num">${b.maxPerDay}</td></tr>`).join('')}</tbody>
       </table></div>
@@ -290,7 +290,7 @@ export function createStatsView(root, { t, getLang, getRecords, onAiAnalysis, em
           <h2>${esc(t('st.reportTitle'))}</h2>
           <p class="muted small">${esc(filtersText)} · ${esc(t('st.generated', { d: dateText(new Date().toISOString().slice(0, 10)) }))}</p>
         </div>
-        <button type="button" class="btn ghost small no-print" data-print>${esc(t('st.print'))}</button>
+        <button type="button" class="btn btn-outline btn-sm no-print" data-print>${esc(t('st.print'))}</button>
       </header>
       ${card(t('st.keyFigures'), keyFigures)}
       ${card(t('st.monthlyDaysTitle'), monthsChart(a, { withMeds: false, ref: { value: 15, label: t('st.ref15') } }))}

@@ -1,0 +1,1046 @@
+/* ============================================================
+   骨架樣式：沿用 finance-watcher 調過的深色主題與元件（見 docs/ui-guidelines.md）
+   斷點：手機 < 600px（底部分頁列、全螢幕表單）、平板 600–899、電腦 ≥ 900
+   共用檔（tools/sync.mjs 同步到各網站，網站不改它）：顏色、字級、版面寬度在網站的 css/site.css 用 :root 蓋過 token，
+   網站自己的畫面樣式也寫在 site.css。只有一個網站用的元件不要加在這裡。
+   ============================================================ */
+
+/* `hidden` 永遠蓋過元件自己的 display */
+[hidden] { display: none !important; }
+
+/* --- 顏色與尺寸：主題色改 --accent 一行就好，hover／淡底用 color-mix 跟著算 --- */
+:root {
+  /* Warm Minimal 深色（docs/ux-review.md）：用底色深淺分層，不靠邊框和陰影。
+     文字色在 --bg-primary、--bg-card、--bg-input 上都 ≥ 4.5:1（test/contrast.test.mjs） */
+  --bg-primary: #151619;   /* 頁面 */
+  --bg-secondary: #1a1c1f; /* 頁首、導覽列：介於頁面和卡片之間 */
+  --bg-card: #1e2024;
+  --bg-card-hover: var(--bg-input);
+  --bg-input: #26292e;     /* 浮起來的一層：輸入框、hover */
+  --border-color: #33363c;
+  --border-light: #3d4047;
+  --divider: rgba(181, 177, 170, 0.12); /* 列與列之間，比卡片邊框淡 */
+
+  --text-primary: #eceae6;
+  --text-secondary: #b5b1aa;
+  --text-muted: #98948e; /* 卡片上 5.6:1、輸入框上 4.8:1：再暗就不能拿來寫字 */
+  --text-heading: #f4f2ee;
+
+  --accent: #6e9eff;
+  --on-accent: #151619; /* 主色、紅色實心按鈕上的字：深色主題用深色字（白字在 #6e9eff 上只有 2.7:1）；亮色系的專案改 #fff */
+  /* 舊瀏覽器（iOS 16.2、Chrome 111 以前）不認得 color-mix：用前一行（hover 同主題色、沒有淡底），不寫死顏色才不會跟主題色不一致 */
+  --accent-hover: var(--accent);
+  --accent-hover: color-mix(in srgb, var(--accent) 80%, #fff); /* 亮色系的專案改成混 #000 */
+  --accent-subtle: transparent;
+  --accent-subtle: color-mix(in srgb, var(--accent) 12%, transparent);
+  --accent-shadow: transparent;
+  --accent-shadow: color-mix(in srgb, var(--accent) 30%, transparent);
+  /* 大面積的藍（來源：finance-watcher）：亮的 --accent 只給小東西（字、連結、圖示、圓點）。
+     實心塊（選著的按鈕、選到的日期、右下 ＋）用 --accent-fill 配 --on-accent-fill 字；主要按鈕用 --accent-tint 底配 --accent-on-tint 字。
+     預設跟 --accent 一樣（亮色主題的主色本來就夠沉）；深色主題在 site.css 換成沉穩的色碼（範本的 site.css 有一組）。
+     不要寫 background: var(--accent)（test/ui.test.mjs 會擋） */
+  --accent-fill: var(--accent);
+  --accent-fill-hover: var(--accent-hover);
+  --on-accent-fill: var(--on-accent);
+  --accent-tint: var(--accent);
+  --accent-tint-hover: var(--accent-hover);
+  --accent-on-tint: var(--on-accent);
+
+  /* 成功／危險／警告：顏色不是唯一的訊號（✓ ⚠、+/−、文字要一起） */
+  --green: #4fc08d;
+  --green-bg: rgba(79, 192, 141, 0.1);
+  --red: #f27a72;
+  --red-bg: rgba(242, 122, 114, 0.1);
+  --yellow: #e3b341;
+  --yellow-bg: rgba(227, 179, 65, 0.1);
+  --yellow-ink: var(--yellow); /* 黃色的字（淺色主題的黃太淡，網站在 site.css 換成深一點的） */
+
+  /* 卡片圓角 12、按鈕和輸入框 8 */
+  --radius: 12px;
+  --radius-sm: 8px;
+  --shadow: 0 1px 4px rgba(0, 0, 0, 0.2);
+  --shadow-lg: 0 8px 28px rgba(0, 0, 0, 0.35);
+  --overlay: rgba(0, 0, 0, 0.6); /* 彈出視窗後面蓋住頁面的那層 */
+  --transition: 0.2s ease;
+
+  --nav-height: 60px;
+  --tabbar-h: 60px;
+  --tabbar-gap: 10px; /* 手機底部分頁膠囊離邊緣多遠 */
+  --tabbar-dot: 48px; /* 縮起來的小圓 */
+  --tabbar-space: calc(var(--tabbar-h) + var(--tabbar-gap) + env(safe-area-inset-bottom)); /* 內容底下要讓出多少 */
+  --font: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Noto Sans TC', sans-serif;
+  /* 字級與版面：全站用 rem，根字級改這裡（字體大小「大」「特大」各加 2px、4px）。docs/ux-review.md 建議內文 15–16px（shopdesk、manman 用 15px） */
+  --font-size: 14px;
+  --card-title: 1.05rem; /* 卡片標題（shopdesk、manman 用 1.2rem） */
+  --content-max: 1400px; /* 內容最寬多少（文字為主的網站窄一點，manman 920px） */
+  color-scheme: dark;
+}
+
+/* --- Reset & Base --- */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+html { font-size: var(--font-size); scroll-behavior: smooth; }
+/* 字體大小（設定頁，js/fontsize.js）：全站用 rem，換根字級就好 */
+html[data-font="l"] { font-size: calc(var(--font-size) + 2px); }
+html[data-font="xl"] { font-size: calc(var(--font-size) + 4px); }
+body {
+  font-family: var(--font);
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  line-height: 1.6;
+  min-height: 100vh;
+  overflow-x: clip; /* 一個太寬的元素不能讓整頁左右捲 */
+}
+a { color: var(--accent); text-decoration: none; }
+@media (hover: hover) { a:hover { color: var(--accent-hover); } }
+code { font-family: ui-monospace, Consolas, monospace; font-size: 0.9em; }
+
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-track { background: var(--bg-secondary); }
+::-webkit-scrollbar-thumb { background: var(--border-color); border-radius: 4px; }
+@media (hover: hover) { ::-webkit-scrollbar-thumb:hover { background: var(--border-light); } }
+
+/* --- 上方導覽列 --- */
+#main-nav {
+  position: fixed;
+  top: 0; left: 0; right: 0;
+  height: var(--nav-height);
+  background: var(--bg-secondary);
+  border-bottom: 1px solid var(--border-color);
+  display: flex;
+  align-items: center;
+  padding: 0 1.5rem;
+  z-index: 1000;
+  backdrop-filter: blur(10px);
+}
+
+.nav-brand {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--accent);
+  font-weight: 700;
+  font-size: 1.15rem;
+  margin-right: 2rem;
+  white-space: nowrap;
+}
+.nav-brand img { border-radius: var(--radius-sm); display: block; }
+
+.nav-tabs {
+  display: flex;
+  gap: 0.25rem;
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.nav-tabs::-webkit-scrollbar { display: none; }
+
+.tab-btn {
+  background: none;
+  border: none;
+  color: var(--text-secondary);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  transition: all var(--transition);
+  font-family: var(--font);
+  font-size: 0.95rem;
+  font-weight: 500;
+  padding: 0.5rem 1.1rem;
+  white-space: nowrap;
+}
+@media (hover: hover) { .tab-btn:hover { color: var(--text-primary); background: var(--accent-subtle); } }
+.tab-btn.active { color: var(--accent); background: var(--accent-subtle); }
+.tab-icon { width: 16px; height: 16px; flex-shrink: 0; }
+
+/* --- 右上角同步狀態（renderSyncPill）：圖示看狀態，寬螢幕加文字，手機只有圖示＋待同步數 --- */
+.sync-pill {
+  margin-left: 0.5rem;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 6px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-secondary);
+  font-family: var(--font);
+  font-size: 0.85rem;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color var(--transition), background var(--transition);
+}
+@media (hover: hover) { .sync-pill:hover { background: var(--accent-subtle); } }
+.sync-pill svg { width: 22px; height: 22px; flex-shrink: 0; }
+.sync-count { font-weight: 700; font-variant-numeric: tabular-nums; }
+.sync-count:empty { display: none; }
+.sync-pill[data-status="synced"] { color: var(--green); }
+.sync-pill[data-status="pending"],
+.sync-pill[data-status="syncing"] { color: var(--accent); }
+.sync-pill[data-status="expired"] { color: var(--yellow-ink); }
+.sync-pill[data-status="error"] { color: var(--red); }
+.sync-pill[data-status="syncing"] svg { animation: syncPulse 1.2s ease-in-out infinite; }
+@keyframes syncPulse { 50% { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) {
+  .sync-pill[data-status="syncing"] svg { animation: none; }
+}
+.sync-text { display: none; }
+@media (min-width: 600px) {
+  .sync-text { display: inline; }
+  .sync-count { display: none; }
+}
+
+/* --- 內容區 --- */
+#app-content {
+  margin-top: var(--nav-height);
+  padding: 1.5rem;
+  max-width: var(--content-max);
+  margin-left: auto;
+  margin-right: auto;
+}
+#page { animation: fadeIn 0.25s ease; }
+@keyframes fadeIn {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+/* 從別頁跳過來的那一列閃一下（scrollIntoView 之後加 .flash，見 docs/ui-guidelines.md） */
+.flash { animation: flash 1.6s ease; }
+@keyframes flash { 0%, 40% { background: var(--accent-subtle); box-shadow: 0 0 0 2px var(--accent); } 100% { background: transparent; box-shadow: none; } }
+
+/* 頁面最上面的提醒條（drawBanner）：一次只放一則 */
+.banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  margin-bottom: 1.25rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--yellow);
+  border-color: color-mix(in srgb, var(--yellow) 35%, transparent); /* 舊瀏覽器：前一行的實心框 */
+  border-radius: var(--radius);
+  background: var(--yellow-bg);
+  color: var(--text-primary);
+}
+
+/* --- 卡片 --- */
+.card {
+  background: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius);
+  padding: 1.25rem;
+  margin-bottom: 1.25rem;
+  box-shadow: var(--shadow);
+  transition: border-color var(--transition);
+}
+@media (hover: hover) { .card:hover { border-color: var(--border-light); } }
+
+/* 標題列（docs/ui-guidelines.md，test/ui.test.mjs 會檢查）：左邊 h3（會變的狀態放 small.card-meta），右邊只放控制項 */
+.card-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 1rem;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.card-header h3 { font-size: var(--card-title); font-weight: 600; color: var(--text-heading); }
+.card-header h3 .card-meta { margin-left: 6px; font-size: 0.75rem; font-weight: 400; color: var(--text-muted); }
+.card-hint { margin: 0 0 12px; line-height: 1.6; }
+.card-header:has(+ .card-hint) { margin-bottom: 0.5rem; }
+.header-actions { display: flex; gap: 0.5rem; align-items: center; }
+
+.grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.25rem; } /* minmax(0, …)：裡面有寬表格時欄不會被撐開（來源：finance-watcher） */
+@media (max-width: 900px) { .grid-2 { grid-template-columns: minmax(0, 1fr); } }
+
+/* --- 表格 --- */
+.table-wrap { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+thead th {
+  text-align: left;
+  padding: 0.65rem 0.75rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  font-size: 0.8rem;
+  letter-spacing: 0.3px;
+  border-bottom: 1px solid var(--border-color);
+  white-space: nowrap;
+}
+tbody td {
+  padding: 0.6rem 0.75rem;
+  border-bottom: 1px solid var(--divider);
+  color: var(--text-primary);
+  white-space: nowrap;
+}
+@media (hover: hover) { tbody tr:hover { background: var(--bg-card-hover); } }
+tbody tr:last-child td { border-bottom: none; }
+tfoot td { padding: 0.75rem; border-top: 2px solid var(--border-color); font-weight: 600; }
+.text-right, td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+td.wrap { white-space: normal; min-width: 12rem; }
+tr.row-bad td { background: var(--red-bg); }
+tr.row-skip td { opacity: 0.5; }
+/* 表格裡的勾選框：<label class="check-cell"><input type="checkbox" aria-label="…"></label>，手機上點整格（44px，檔尾） */
+.check-cell { display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+.empty-state { text-align: center; color: var(--text-muted); padding: 2rem 1rem !important; }
+
+.positive { color: var(--green) !important; }
+.negative { color: var(--red) !important; }
+.text-muted { color: var(--text-muted); font-size: 0.85rem; }
+
+.tag {
+  display: inline-block;
+  padding: 0.05rem 0.45rem;
+  border-radius: 3px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  background: var(--accent-subtle);
+  color: var(--accent);
+  white-space: nowrap;
+}
+.tag-warn { background: var(--yellow-bg); color: var(--yellow-ink); }
+.tag-bad { background: var(--red-bg); color: var(--red); }
+
+/* --- 表單 --- */
+.form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 0.75rem 1rem;
+  align-items: end;
+}
+.form-group-wide { grid-column: 1 / -1; }
+.form-group { display: flex; flex-direction: column; gap: 0.3rem; }
+.form-group label { font-size: 0.82rem; font-weight: 500; color: var(--text-secondary); }
+
+input, select, textarea {
+  font-family: var(--font);
+  font-size: 0.9rem;
+  padding: 0.55rem 0.75rem;
+  background: var(--bg-input);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  color: var(--text-primary);
+  outline: none;
+  transition: border-color var(--transition), box-shadow var(--transition);
+  width: 100%;
+}
+input:focus, select:focus, textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-subtle); }
+input::placeholder, textarea::placeholder { color: var(--text-muted); }
+textarea { resize: vertical; min-height: 80px; }
+textarea.mono { font-family: ui-monospace, Consolas, monospace; font-size: 0.8rem; }
+select option { background: var(--bg-card); color: var(--text-primary); }
+.input-sm { width: 140px; padding: 0.4rem 0.6rem; font-size: 0.85rem; }
+.search-input { max-width: 320px; margin-bottom: 12px; }
+
+.form-hint { font-size: 0.78rem; color: var(--text-muted); margin-top: 0.15rem; }
+.chart-note { margin: 8px 0 0; } /* 放在 .form-hint 後面：<p class="form-hint chart-note"> 用這個上距 */
+.form-error { color: var(--red); font-size: 0.85rem; }
+.form-error:empty { display: none; }
+.form-actions { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-top: 1rem; }
+.form-actions .spacer { flex: 1; }
+
+/* 一個勾選框配一句話 */
+.inline-check { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; color: var(--text-primary); cursor: pointer; }
+.inline-check input[type=checkbox] { width: auto !important; flex: none; margin: 0; }
+
+/* --- 按鈕：一張卡最多一個 primary，放最右 --- */
+.btn {
+  font-family: var(--font);
+  font-size: 0.9rem;
+  font-weight: 500;
+  padding: 0.55rem 1.2rem;
+  border: none;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  transition: all var(--transition);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center; /* 拉寬的按鈕（手機上平分一列）字也置中 */
+  gap: 0.4rem;
+  white-space: nowrap;
+  color: inherit;
+  text-decoration: none;
+}
+.btn-primary { background: var(--accent-tint); color: var(--accent-on-tint); border: 1px solid transparent; }
+@media (hover: hover) { .btn-primary:hover { background: var(--accent-tint-hover); color: var(--accent-on-tint); box-shadow: 0 4px 14px var(--accent-shadow); } }
+.btn-outline { background: transparent; color: var(--text-secondary); border: 1px solid var(--border-color); }
+@media (hover: hover) { .btn-outline:hover { border-color: var(--accent); color: var(--accent); } }
+/* 紅框：危險動作 */
+.btn-danger { background: transparent; color: var(--red); border: 1px solid var(--red); }
+@media (hover: hover) { .btn-danger:hover { background: var(--red-bg); } }
+/* 實心紅：只用在「打字確認」後的最後一步 */
+.btn-danger-solid { background: var(--red); color: var(--on-accent); border: 1px solid transparent; }
+@media (hover: hover) { .btn-danger-solid:hover { filter: brightness(0.9); } }
+.btn-sm { font-size: 0.82rem; padding: 0.35rem 0.8rem; }
+.btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.btn svg { width: 1em; height: 1em; }
+/* 列上的圖示按鈕（rowBtn）：正方形，跟文字按鈕一樣高 */
+.btn-icon { padding: 0.35rem; line-height: 0; }
+.btn-icon svg { width: 16px; height: 16px; }
+:where(div, span).action-buttons { display: flex; gap: 4px; flex-wrap: nowrap; justify-content: flex-end; }
+
+/* --- 少數固定選項顯示成一排按鈕（<select data-segmented>，見 ui.js segmentSelect） --- */
+.chart-type-toggle {
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 8px;
+  overflow: hidden;
+  border: 1px solid var(--border-color);
+}
+.chart-type-btn {
+  display: inline-flex; /* 連結做的（報表分頁）手機上撐到 44px 高時，字也置中 */
+  align-items: center;
+  justify-content: center;
+  padding: 4px 10px;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  font-size: 0.78rem;
+  border-radius: 6px; /* 外框留 2px 內距：選著的那顆是圓角色塊，不會貼著外框像被切掉 */
+  transition: all 0.2s;
+}
+.chart-type-btn.active { background: var(--accent-fill); color: var(--on-accent-fill); }
+@media (hover: hover) { .chart-type-btn:hover:not(.active) { color: var(--text-primary); } }
+.seg-more { position: relative; display: inline-flex; align-items: center; white-space: nowrap; }
+.seg-more select { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
+.seg-more:focus-within { outline: 2px solid var(--accent); outline-offset: -2px; }
+.seg-select { width: fit-content; max-width: 100%; flex-wrap: wrap; }
+.form-group .seg-select .chart-type-btn { padding: 8px 14px; font-size: 0.85rem; }
+/* 選項有 data-sub：名稱下面一行小字（ui.segButton）；太窄時切後面 */
+[role="radio"]:has(> .seg-sub) { min-width: 0; max-width: 100%; display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; line-height: 1.2; }
+:has(> .seg-sub) > .seg-label, .seg-sub { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.seg-sub { font-size: 0.72rem; font-weight: 400; opacity: 0.8; font-variant-numeric: tabular-nums; }
+
+/* --- 彈出視窗：<dialog> 蓋滿畫面當暗底，裡面的 .modal 是框 --- */
+dialog.modal-overlay {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  color: inherit;
+  background: var(--overlay);
+  backdrop-filter: blur(4px);
+  align-items: center;
+  justify-content: center;
+  animation: fadeIn 0.15s ease;
+}
+dialog.modal-overlay[open] { display: flex; }
+dialog.modal-overlay::backdrop { background: transparent; }
+body:has(dialog.modal-overlay[open]) { overflow: hidden; }
+
+.modal:focus { outline: none; } /* focusFirstField 在手機上把焦點放在視窗本身 */
+.modal {
+  background: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius);
+  --modal-pad: 1.5rem; /* --modal-pad：視窗的內距；固定的標題列、儲存列用它貼齊視窗邊緣，改內距只要改這裡 */
+  padding: var(--modal-pad);
+  width: 95%;
+  max-width: 480px;
+  max-height: 90vh;
+  overflow-y: auto;
+  box-shadow: var(--shadow-lg);
+}
+.modal-wide { max-width: 600px; }
+/* 彈出視窗裡的表單：一欄、由上往下讀；需要時用 section 分區塊 */
+.modal .form-grid { grid-template-columns: 1fr; gap: 1rem; }
+.modal-subtitle { margin: -0.9rem 0 1rem; }
+.form-section {
+  margin: 0.5rem 0 0.6rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--border-color);
+  font-size: 0.92rem;
+  font-weight: 600;
+  color: var(--text-heading);
+}
+.form-grid > :first-child > .form-section { margin-top: 0; padding-top: 0; border-top: none; }
+/* 長表單：儲存列固定在視窗底部（手機版只改位置和留白） */
+.modal .form-actions {
+  position: sticky;
+  z-index: 2;
+  bottom: calc(-1 * var(--modal-pad));
+  margin: 1.25rem calc(-1 * var(--modal-pad)) calc(-1 * var(--modal-pad));
+  padding: 0.85rem var(--modal-pad);
+  background: var(--bg-card);
+  border-top: 1px solid var(--border-color);
+}
+/* 膠囊（.filter-chip）：篩選列、表單裡的選項（<select data-clearable>） */
+.filter-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; margin-bottom: 1rem; } /* align-items：膠囊前面的字（「可能是：」）跟膠囊對齊 */
+.filter-chip {
+  font: inherit;
+  font-size: 0.82rem;
+  padding: 0.2rem 0.75rem;
+  border-radius: 999px;
+  border: 1px solid var(--border-color);
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+@media (hover: hover) { .filter-chip:hover { border-color: var(--accent); color: var(--accent); } } /* 手機點過會留著 :hover，看起來像選到 */
+.filter-chip.active { background: var(--text-primary); border-color: var(--text-primary); color: var(--bg-card); }
+/* 表單裡的選項：預設都沒選；選了是淡色底，不是整塊實心 */
+.filter-chips.seg-chips { margin-bottom: 0; }
+.seg-chips .filter-chip { padding: 7px 14px; font-size: 0.85rem; background: var(--bg-input); }
+.seg-chips .filter-chip.active { background: var(--accent-subtle); border-color: var(--accent); color: var(--accent-hover); font-weight: 500; }
+.modal-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.25rem; }
+.modal-header h3 { font-size: 1.1rem; color: var(--text-heading); }
+.modal-close {
+  background: none;
+  border: none;
+  color: var(--text-muted);
+  font-size: 1.4rem;
+  cursor: pointer;
+  transition: color var(--transition);
+  line-height: 1;
+}
+@media (hover: hover) { .modal-close:hover { color: var(--text-primary); } }
+/* 標題列的儲存鈕：只有手機（全螢幕表單）顯示 */
+.modal-header-save { display: none; }
+.modal .form-group { margin-bottom: 0.85rem; }
+.modal .form-grid .form-group { margin-bottom: 0; }
+/* formModal 的顏色欄位：調色盤＋文字框（#RRGGBB） */
+.color-row { display: flex; gap: 6px; }
+.color-row input[type="color"] { width: 44px; height: auto; padding: 2px; flex: 0 0 auto; cursor: pointer; }
+.color-row input[type="text"] { flex: 1; min-width: 0; }
+
+.steps { padding-left: 1.25rem; margin-bottom: 0.5rem; }
+.steps li { margin-bottom: 0.85rem; }
+.steps .settings-actions { margin: 8px 0 0; }
+
+/* --- 訊息（showToast）：popover，開著視窗時用 raise() 拉到最上層 --- */
+#toast-container {
+  position: fixed;
+  inset: auto;
+  top: calc(var(--nav-height) + 1rem);
+  right: 1.5rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  overflow: visible;
+  z-index: 3000;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+.toast {
+  padding: 0.75rem 1.25rem;
+  border-radius: var(--radius-sm);
+  font-size: 0.88rem;
+  font-weight: 500;
+  box-shadow: var(--shadow-lg);
+  animation: slideIn 0.25s ease, fadeOut 0.3s ease 2.7s forwards;
+  max-width: 360px;
+  word-break: break-word;
+  background: var(--bg-secondary);
+}
+/* 不透明的底：卡片色混一點狀態色，跟著 token 算（舊瀏覽器：卡片底＋實心框） */
+.toast-success { --c: var(--green); }
+.toast-error { --c: var(--red); }
+.toast-info { --c: var(--accent); }
+:is(.toast-success, .toast-error, .toast-info) {
+  color: var(--c); background: var(--bg-card); border: 1px solid var(--c);
+  background: color-mix(in srgb, var(--c) 12%, var(--bg-card)); border-color: color-mix(in srgb, var(--c) 30%, transparent);
+}
+/* 有動作按鈕（復原…）的訊息：按鈕靠右；停留多久由 ui.toast 設 */
+.toast-action { display: flex; align-items: center; gap: 0.75rem; }
+.toast-action .btn { margin-left: auto; }
+@keyframes slideIn { from { transform: translateX(30px); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
+@keyframes fadeOut { to { opacity: 0; transform: translateY(-10px); } }
+
+/* --- 設定頁：一欄卡片，左邊是名稱＋說明，右邊是按鈕 --- */
+.settings-page { display: flex; flex-direction: column; gap: 16px; max-width: 760px; margin: 0 auto; }
+.settings-page > .card { margin: 0; }
+.settings-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  padding: 12px 0;
+  border-top: 1px solid var(--border-color);
+}
+.card-header + .settings-row, .card-hint + .settings-row { border-top: none; padding-top: 0; }
+.settings-row > div:first-child { flex: 1 1 240px; min-width: 0; }
+.settings-row .form-hint { margin: 4px 0 0; }
+.settings-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 8px; }
+.danger-zone { border-color: var(--red); border-color: color-mix(in srgb, var(--red) 45%, transparent); }
+.danger-zone h3 { color: var(--red); }
+
+/* --- 圖示（applyIcons）：跟文字一樣大，放在文字前面 --- */
+.i { display: inline-flex; align-items: center; margin-right: 6px; vertical-align: -0.15em; }
+.i svg { width: 1em; height: 1em; }
+/* data-icon 沒有加 class（class="i"、.tab-icon…）時：圖示沒有大小會撐滿整個寬度，先給跟文字一樣大。
+   :where() 讓它的權重是 0，任何寫了大小的規則（.btn svg、.tab-icon svg、網站 site.css 的）都蓋得過 */
+:where([data-icon] > svg) { width: 1em; height: 1em; flex-shrink: 0; }
+.btn .i { margin-right: 0; }
+.card-header h3 .i { color: var(--accent); }
+.danger-zone h3 .i { color: var(--red); }
+.tab-icon svg { width: 100%; height: 100%; display: block; }
+
+/* --- 選取刪除（ui.js 的 ListSelect）：選取中（.selecting）才顯示勾選框和上面那一排；勾到的列淡紅底 --- */
+.select-scope:not(.selecting) :is(.sel-col, .sel-box, .select-bar) { display: none; }
+.sel-col { width: 2.2em; }
+.sel-box {
+  display: inline-block; width: 16px; height: 16px; flex: none;
+  border: 1.5px solid var(--text-secondary); border-radius: 3px; vertical-align: middle;
+}
+.selected .sel-box { background: var(--accent-fill); border-color: var(--accent-fill); }
+.selected .sel-box::after {
+  content: ''; display: block; width: 4px; height: 8px; margin: 1px 0 0 4.5px;
+  border: solid var(--on-accent-fill); border-width: 0 2px 2px 0; transform: rotate(45deg);
+}
+.selecting [data-sel].selected:not(tr), .selecting tr[data-sel].selected > td { background: var(--red-bg); }
+.select-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-bottom: 8px; }
+.select-bar .inline-check { margin-bottom: 0; }
+.select-bar .select-delete { margin-left: auto; }
+
+/* --- 點一下看說明（initTapTips）：有 title 的文字可以點；cursor:pointer 讓 iOS 送出點擊 --- */
+/* 有 title 的（點了跳說明）和有 data-action 的（點了做事）都要能點；控制項本來就能點（≈ ui.js 的 TIP_CONTROLS） */
+:is([title], [data-action]):not(button, a, input, select, textarea) { cursor: pointer; }
+.info { color: var(--text-muted); font-weight: 400; margin-left: 4px; }
+#tip-bubble {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  z-index: 4000;
+  max-width: min(340px, calc(100vw - 16px));
+  padding: 10px 12px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  background: var(--bg-secondary);
+  box-shadow: var(--shadow-lg);
+  color: var(--text-primary);
+  font-size: 0.82rem;
+  line-height: 1.55;
+  white-space: pre-line;
+}
+
+/* 教學、較長的說明：預設收起 */
+details.guide { margin: 0 0 12px; color: var(--text-secondary); font-size: 0.85rem; }
+details.guide > summary { cursor: pointer; color: var(--accent); }
+details.guide > div { margin-top: 6px; line-height: 1.7; }
+
+/* ============================================================
+   手機 < 600px：分頁移到下方、表單全螢幕、表格在卡片裡左右滑且第一欄固定
+   ============================================================ */
+@media (max-width: 599px) {
+  #main-nav {
+    padding: env(safe-area-inset-top) 1rem 0;
+    height: calc(var(--nav-height) + env(safe-area-inset-top));
+    backdrop-filter: none; /* 有 backdrop-filter 時，固定在下面的分頁列會跟著導覽列定位 */
+  }
+  .nav-brand { margin-right: auto; }
+
+  /* 底部分頁列：浮在內容上的毛玻璃膠囊。往下滑縮成左下角一顆小圓（只剩現在這頁的圖示），往上滑、點它、換頁、回到最上面再展開（js/tabbar.js） */
+  .nav-tabs {
+    --pill-w: calc(100% - 2 * var(--tabbar-gap) - env(safe-area-inset-left) - env(safe-area-inset-right));
+    position: fixed;
+    left: calc(var(--tabbar-gap) + env(safe-area-inset-left));
+    bottom: calc(var(--tabbar-gap) + env(safe-area-inset-bottom));
+    width: var(--pill-w);
+    height: var(--tabbar-h);
+    padding: 4px;
+    gap: 2px;
+    border-radius: 999px;
+    background: var(--bg-secondary); /* 不支援 color-mix 的瀏覽器：實心 */
+    background: color-mix(in srgb, var(--bg-secondary) 72%, transparent);
+    -webkit-backdrop-filter: blur(18px) saturate(1.6);
+    backdrop-filter: blur(18px) saturate(1.6);
+    border: 1px solid var(--border-color);
+    border-color: color-mix(in srgb, var(--border-color) 80%, transparent);
+    box-shadow: var(--shadow-lg);
+    z-index: 1000;
+    overflow: hidden;
+    transition: width 0.32s cubic-bezier(.3, .7, .2, 1), height 0.32s cubic-bezier(.3, .7, .2, 1);
+  }
+  .tab-btn {
+    flex: 1 1 0;
+    min-width: 0;
+    flex-direction: column;
+    justify-content: center;
+    gap: 2px;
+    height: 100%;
+    padding: 0;
+    font-size: 0.68rem;
+    border-radius: 999px;
+    background: none;
+    overflow: hidden;
+    transition: flex-grow 0.32s cubic-bezier(.3, .7, .2, 1), opacity 0.2s, visibility 0.32s, background-color 0.2s, color 0.2s;
+  }
+  .tab-btn.active { background: color-mix(in srgb, var(--accent) 14%, transparent); }
+  .tab-btn .tab-icon { width: 22px; height: 22px; }
+  .tab-label { transition: opacity 0.2s; }
+
+  .tabbar-collapsed .nav-tabs { --pill-w: var(--tabbar-dot); height: var(--tabbar-dot); padding: 0; gap: 0; cursor: pointer; }
+  .tabbar-collapsed .tab-btn:not(.active) { flex-grow: 0; opacity: 0; visibility: hidden; } /* visibility：看不見的也不能用 Tab 鍵、報讀器點到 */
+  .tabbar-collapsed .tab-label { opacity: 0; position: absolute; }
+  .tabbar-collapsed .tab-btn.active { background: none; }
+  @media (prefers-reduced-motion: reduce) {
+    .nav-tabs, .tab-btn, .tab-label { transition: none; }
+  }
+
+  #app-content {
+    margin-top: calc(var(--nav-height) + env(safe-area-inset-top));
+    padding: 0.75rem 0.75rem calc(var(--tabbar-space) + 1.25rem);
+  }
+
+  #toast-container {
+    top: auto;
+    bottom: calc(var(--tabbar-space) + 0.75rem);
+    left: 0.75rem;
+    right: 0.75rem;
+  }
+  .toast { max-width: none; }
+
+  .card { padding: 1rem; }
+  .card-header { align-items: flex-start; }
+  .header-actions { flex-wrap: wrap; }
+
+  /* 16px：iOS 才不會在點輸入框時放大 */
+  input, select, textarea, .input-sm { font-size: max(16px, 1rem); min-width: 0; max-width: 100%; }
+  .form-grid { grid-template-columns: 1fr; }
+  .search-input { max-width: none; }
+
+  .chart-type-toggle { max-width: 100%; overflow-x: auto; flex-wrap: nowrap; scrollbar-width: none; }
+  .modal-subtitle { margin: 0 0 1rem; }
+  .chart-type-toggle::-webkit-scrollbar { display: none; }
+  .chart-type-btn { flex-shrink: 0; white-space: nowrap; }
+  /* 選項列：在表單裡、或自己一行（.seg-row）的拉滿，跟卡片和輸入框對齊；跟標題、按鈕同一行的維持原寬（docs/ui-guidelines.md） */
+  .form-group .seg-select, .seg-row > .chart-type-toggle { width: 100%; }
+  .form-group .seg-select .chart-type-btn, .seg-row > .chart-type-toggle .chart-type-btn { flex: 1 0 auto; }
+
+  .table-wrap { max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain; }
+  table { font-size: 0.82rem; }
+  thead th { padding: 0.5rem; font-size: 0.72rem; }
+  tbody td, tfoot td { padding: 0.5rem; }
+  .table-wrap table:not(.m-list) th:first-child,
+  .table-wrap table:not(.m-list) td:first-child:not([colspan]) {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    background: var(--bg-card);
+    box-shadow: 1px 0 0 var(--border-color);
+  }
+  @media (hover: hover) { .table-wrap table:not(.m-list) tbody tr:hover td:first-child:not([colspan]) { background: var(--bg-card-hover); } }
+
+  /* 彈出視窗：全螢幕，標題列固定在上（✕｜標題｜儲存），按鈕固定在下 */
+  dialog.modal-overlay { align-items: stretch; }
+  .modal {
+    width: 100%;
+    max-width: none;
+    height: 100%;
+    max-height: none;
+    border: none;
+    border-radius: 0;
+    --modal-pad: 1rem;
+    padding: calc(var(--modal-pad) + env(safe-area-inset-top)) var(--modal-pad) 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .modal > form { flex: 1 0 auto; display: flex; flex-direction: column; }
+  .modal-header {
+    position: sticky;
+    top: calc(-1 * var(--modal-pad) - env(safe-area-inset-top));
+    z-index: 3;
+    margin: calc(-1 * var(--modal-pad) - env(safe-area-inset-top)) calc(-1 * var(--modal-pad)) 1rem;
+    padding: calc(0.75rem + env(safe-area-inset-top)) var(--modal-pad) 0.75rem;
+    background: var(--bg-card);
+    border-bottom: 1px solid var(--border-color);
+    gap: 0.75rem;
+  }
+  .modal-header h3 { flex: 1; }
+  .modal-header-save { display: inline-flex; }
+  .modal-close { order: -1; }
+  .modal-footer-save { display: none; }
+  /* 沒有要打字的（確認視窗，openModal 標 .modal-confirm）：主要按鈕在下面跟「取消」一起 */
+  .modal-confirm .modal-header-save { display: none; }
+  .modal-confirm .modal-footer-save { display: inline-flex; }
+  .modal .form-actions {
+    bottom: 0;
+    margin: auto calc(-1 * var(--modal-pad)) 0;
+    padding: 0.75rem var(--modal-pad) calc(0.75rem + env(safe-area-inset-bottom));
+    flex-wrap: nowrap;
+  }
+  .modal .form-actions .btn { flex: 1; justify-content: center; }
+  .modal .form-actions .spacer { display: none; }
+  /* 疊在視窗上的確認（#confirm，ui.js confirmOver）：手機上也是置中的小視窗，看得到底下的表單（來源：color-picker） */
+  #confirm { align-items: center; }
+  #confirm > .modal { width: calc(100% - 32px); height: auto; max-height: calc(100dvh - 48px); border: 1px solid var(--border-color); border-radius: var(--radius); padding: 1rem; display: block; }
+  #confirm .modal-header { position: static; margin: 0 0 1rem; padding: 0; border: 0; }
+  #confirm .modal .form-actions { position: static; margin: 1rem 0 0; padding: 0; border: 0; flex-wrap: wrap; }
+  #confirm .modal .form-actions .btn { flex: 1 1 auto; white-space: normal; } /* 按鈕字長（「清掉資料，改用 …」）就各佔一行 */
+}
+
+/* 平板：分頁留在上方（可以左右滑） */
+@media (min-width: 600px) and (max-width: 899px) {
+  #main-nav { padding: 0 1rem; }
+  .nav-brand { margin-right: 1rem; }
+}
+
+/* ============================================================
+   列印／另存 PDF：平常隱藏，列印時只印 #print-root（見 ui.js printDoc）。單據用白底黑字
+   ============================================================ */
+#print-root { display: none; }
+@page { size: A4; margin: 14mm 12mm; }
+@media print {
+  :root { color-scheme: light; }
+  body { background: #fff; color: #000; min-height: 0; padding: 0; } /* 畫面的最低高度不清掉，會多印一張空白頁 */
+  body > *:not(#print-root) { display: none !important; }
+  #print-root { display: block; }
+}
+.confirm-word { margin-top: 1rem; }
+
+/* 選資料表 */
+.sheet-list { display: flex; flex-direction: column; gap: 6px; margin: 10px 0; }
+.sheet-choice { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 10px 12px; border: 1px solid var(--border-color); border-radius: var(--radius-sm); background: var(--bg-input); color: var(--text-primary); text-align: left; cursor: pointer; font: inherit; }
+@media (hover: hover) { .sheet-choice:hover { border-color: var(--accent); background: var(--bg-card-hover); } }
+.sheet-choice .text-muted { font-size: 0.8rem; }
+
+/* 設定列裡的步驟（「下載 App」）：比視窗裡的小一號 */
+.settings-row .steps { margin: 6px 0 0; color: var(--text-secondary); font-size: 0.85rem; }
+.settings-row .steps li { margin-bottom: 2px; }
+
+/* 清單（視窗裡列幾項：要刪的、有問題的） */
+.plain-list { margin: 6px 0 10px; padding-left: 1.2em; line-height: 1.7; }
+
+/* 清單裡危險的整批動作（「全部當作…」）：收在最下面的紅框，點開才看得到，按下去還要 confirmTyped */
+.danger-box { margin-top: 16px; padding: 10px 14px; border: 1px solid var(--red); border-color: color-mix(in srgb, var(--red) 45%, transparent); border-radius: var(--radius-sm); } /* 舊瀏覽器不認得 color-mix：用前面的實心紅框 */
+.danger-box > summary { cursor: pointer; color: var(--red); font-weight: 600; display: flex; align-items: center; gap: 6px; }
+.danger-box > summary svg { width: 16px; height: 16px; }
+.danger-box[open] > summary { margin-bottom: 8px; }
+
+/* 進行中的按鈕（「立即同步」）：加 .is-busy 和 disabled，圖示轉圈；不想看動畫的就不轉 */
+@keyframes spin { to { transform: rotate(360deg); } }
+.btn.is-busy .i, .sheet-loading .i { animation: spin 1s linear infinite; }
+.btn.is-busy { cursor: progress; }
+@media (prefers-reduced-motion: reduce) { .btn.is-busy .i, .sheet-loading .i { animation: none; } }
+
+/* ============================================================
+   各網站都在用的元件（2026-12 統一：shopdesk、manman、collections、finance-watcher 各自長出來的，合成一份）
+   ============================================================ */
+
+/* 頁首：頁面標題＋右邊的按鈕（沒有卡片的頁面、詳細頁；來源：finance-watcher、manman） */
+.page-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 12px; margin: 4px 0 14px; }
+.page-head h2 { margin: 0; font-size: 1.25rem; color: var(--text-heading); }
+/* 詳細頁最上面「‹ 回到清單」（ui.backLink；來源：manman、shopdesk、finance-watcher） */
+.back-link { display: inline-flex; align-items: center; gap: 2px; margin-bottom: 10px; color: var(--text-secondary); font-size: 0.9rem; }
+.back-link .i { margin-right: 0; }
+@media (hover: hover) { .back-link:hover { color: var(--accent); } }
+
+/* 頁面裡的子分頁：每個都是有網址的連結（<nav class="sub-tabs chart-type-toggle"><a class="chart-type-btn active" href="#…">；來源：shopdesk） */
+.sub-tabs { display: flex; width: 100%; margin-bottom: 1rem; }
+.sub-tabs .chart-type-btn { flex: 1 1 0; text-align: center; text-decoration: none; }
+
+/* 設定頁分組的小標題（資料來源／這台裝置／備份與救援…，docs/ux-review.md；來源：shopdesk） */
+.settings-group { margin: 16px 4px -8px; font-size: 0.95rem; font-weight: 600; color: var(--text-muted); letter-spacing: 0.02em; }
+.settings-page > .settings-group:first-child { margin-top: 0; }
+.card-hint + .steps { margin: 4px 0 0; color: var(--text-secondary); font-size: 0.85rem; }
+.card-hint + .steps li { margin-bottom: 2px; }
+
+/* 數字卡：每頁最重要的幾個數字（docs/ux-review.md「關鍵數字 24–28px」；來源：shopdesk 的 stat-tiles，
+   collections 的 kpis、finance-watcher 的 stat-card、manman 的 stat 都改用這個）。
+   <div class="stat-tiles"><div class="stat-tile"><span>名稱</span><b>123<small>筆</small></b><span class="stat-note">比上月</span></div></div>；可以點的用 <button class="stat-tile"> */
+.stat-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 4px 0 14px; }
+.stat-tiles.cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.stat-tiles.cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.stat-tile { background: var(--bg-input); border-radius: var(--radius-sm); padding: 10px 12px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.stat-tile > span { font-size: 0.8rem; color: var(--text-secondary); }
+.stat-tile b { font-size: 1.65rem; line-height: 1.2; color: var(--text-heading); font-variant-numeric: tabular-nums; }
+.stat-tile b small { font-size: 0.8rem; font-weight: 500; color: var(--text-secondary); margin-left: 2px; }
+.stat-tile > .stat-note { font-size: 0.75rem; color: var(--text-muted); }
+.stat-delta { font-size: 0.8rem; font-weight: 600; }
+.stat-delta.up { color: var(--green); }
+.stat-delta.down { color: var(--red); }
+.stat-tile.warn { box-shadow: inset 3px 0 0 var(--yellow); }
+.stat-tile.bad { box-shadow: inset 3px 0 0 var(--red); }
+button.stat-tile { font: inherit; text-align: left; color: inherit; border: 1px solid transparent; cursor: pointer; }
+@media (hover: hover) { button.stat-tile:hover { border-color: var(--border-color); } }
+button.stat-tile.active { border-color: var(--accent); background: var(--accent-subtle); }
+/* 小標題（卡片裡分段） */
+.stat-h { margin: 14px 0 6px; font-size: 0.95rem; color: var(--text-heading); }
+.stat-h small { font-weight: 500; color: var(--text-secondary); }
+
+/* 圖例（色點＋名稱；來源：finance-watcher、shopdesk）。可以放在標題列右邊（測試當成控制項）；顏色用 style="--c: var(--token)" 或網站自己的 class */
+.chart-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; font-size: 0.85rem; color: var(--text-secondary); }
+.legend-item { display: inline-flex; align-items: center; gap: 0.35rem; }
+.legend-dot { width: 10px; height: 10px; border-radius: 50%; flex: none; background: var(--c, var(--accent)); }
+
+/* 進度條（批次、匯入；來源：shopdesk） */
+.progress { height: 6px; border-radius: 3px; background: var(--bg-input); overflow: hidden; margin-bottom: 12px; }
+.progress-bar { display: block; height: 100%; width: 0; background: var(--green); transition: width var(--transition); }
+
+/* 新手三步驟（docs/ux-review.md P1「第一次用」）：做好的打勾變淡、現在這一步有框（來源：shopdesk）。
+   <ol class="onb-steps"><li class="onb-step done|now"><span class="onb-mark">✓</span><div><b>標題</b><p class="form-hint">說明</p></div></li></ol> */
+.onb-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; counter-reset: onb; }
+.onb-step { display: flex; gap: 12px; align-items: flex-start; padding: 12px; border-radius: var(--radius-sm); border: 1px solid var(--border-color); counter-increment: onb; }
+.onb-step.now { border-color: var(--accent); background: var(--accent-subtle); }
+.onb-step.done { opacity: 0.7; }
+.onb-step b { font-size: 1rem; }
+.onb-step .form-hint { margin: 4px 0 0; }
+.onb-step .settings-actions { margin: 10px 0 0; }
+.onb-mark { flex: none; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; border: 2px solid var(--border-light); font-weight: 700; color: var(--text-secondary); }
+.onb-mark:empty::before { content: counter(onb); }
+.onb-step.now .onb-mark { border-color: var(--accent); color: var(--accent); }
+.onb-step.done .onb-mark { background: var(--green-bg); border-color: var(--green); color: var(--green); }
+
+/* 待處理／提醒的一列（圖示＋粗體標題＋一行說明＋右邊「去處理 ›」；來源：shopdesk） */
+.alert-row { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border-radius: var(--radius-sm); font-size: 0.85rem; background: var(--bg-input); }
+.alert-row + .alert-row { margin-top: 6px; }
+.alert-row.alert-warn { background: var(--yellow-bg); }
+.alert-row.alert-bad { background: var(--red-bg); }
+.alert-row > .i { margin-top: 2px; color: var(--text-secondary); }
+.alert-row.alert-warn > .i { color: var(--yellow); }
+.alert-row.alert-bad > .i { color: var(--red); }
+.alert-row > div { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.alert-row b { color: var(--text-heading); font-weight: 600; }
+.alert-row > div > span { color: var(--text-secondary); }
+.alert-row > a { flex: none; font-weight: 600; white-space: nowrap; }
+
+/* 溫和的提示框（ui.softNote：圖示＋一段話；來源：manman） */
+.soft-note { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; margin: 0 0 12px; border-radius: var(--radius-sm); background: var(--bg-input); color: var(--text-secondary); font-size: 0.88rem; line-height: 1.65; }
+.soft-note > .i { margin: 3px 0 0; color: var(--accent); }
+.soft-note b { color: var(--text-primary); }
+.soft-note.soft-warn { background: var(--yellow-bg); }
+.soft-note.soft-warn > .i { color: var(--yellow); }
+.soft-note.soft-bad { background: var(--red-bg); }
+.soft-note.soft-bad > .i { color: var(--red); }
+
+/* 名稱／值的格子（詳細頁的欄位；<dl class="info-grid"><div><dt>名稱</dt><dd>值</dd></div></dl>；來源：shopdesk 的 info-grid、manman 的 fact-list、finance-watcher 的 facts） */
+.info-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 8px 16px; margin: 4px 0 12px; }
+.info-grid dt { font-size: 0.78rem; color: var(--text-muted); }
+.info-grid dd { color: var(--text-primary); overflow-wrap: anywhere; }
+
+/* 列表上面一排：搜尋框、排序、篩選（來源：shopdesk 的 list-toolbar、collections 的 list-tools） */
+.list-toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
+.list-toolbar :is(.search-input, .search-field) { flex: 1 1 14rem; max-width: none; margin: 0; }
+.list-toolbar select { width: auto; flex: 0 0 auto; }
+/* 搜尋框＋自己的 ✕（ui.searchField；來源：finance-watcher）：沒打字時藏起來 */
+.search-field { position: relative; max-width: 320px; margin-bottom: 12px; }
+.search-field input { padding-right: 40px; }
+.search-field input::-webkit-search-cancel-button { -webkit-appearance: none; display: none; }
+.search-clear { position: absolute; top: 50%; right: 4px; transform: translateY(-50%); display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 0; border: none; border-radius: 50%; background: none; color: var(--text-muted); cursor: pointer; }
+.search-clear svg { width: 16px; height: 16px; }
+@media (hover: hover) { .search-clear:hover { color: var(--text-primary); } }
+.search-field input:placeholder-shown + .search-clear { display: none; }
+@media (max-width: 599px) { .search-field { max-width: none; } }
+/* 表頭可以點來排序（<th data-sort="欄位" aria-sort="ascending|descending">；來源：finance-watcher） */
+thead th[data-sort] { cursor: pointer; user-select: none; }
+@media (hover: hover) { thead th[data-sort]:hover { color: var(--accent); } }
+thead th[aria-sort="ascending"]::after { content: ' ↑'; }
+thead th[aria-sort="descending"]::after { content: ' ↓'; }
+/* 格子裡的第二行小字（代號、單位、日期；來源：finance-watcher） */
+.cell-sub { display: block; margin-top: 2px; font-size: 0.8em; color: var(--text-muted); }
+
+/* 「只看 X ✕」（ui.activeChip；來源：shopdesk、finance-watcher） */
+.filter-chip:has(.chip-x) { display: inline-flex; align-items: center; gap: 4px; padding-right: 0.3rem; }
+.chip-x { display: inline-grid; place-items: center; width: 20px; height: 20px; padding: 0; border: none; border-radius: 50%; background: transparent; color: inherit; cursor: pointer; }
+.chip-x svg { width: 12px; height: 12px; display: block; }
+@media (hover: hover) { .chip-x:hover { background: color-mix(in srgb, currentColor 14%, transparent); } }
+/* 快速填入（ui.quickFillHTML：輸入框下面一排之前填過的值；來源：manman） */
+.quick-fill { margin-top: 6px; }
+/* 手機上一排膠囊太多：一列左右滑，不折成好幾行（來源：shopdesk） */
+@media (max-width: 599px) {
+  .chips-scroll { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; padding-bottom: 4px; margin-right: -12px; padding-right: 12px; } /* 滑到卡片邊緣，看得出還有 */
+  .chips-scroll .filter-chip { flex: none; }
+}
+
+/* 標籤的其他顏色（.tag 是主色、.tag-warn 黃、.tag-bad 紅） */
+.tag-ok { background: var(--green-bg); color: var(--green); }
+.tag-plain { background: var(--bg-input); background: color-mix(in srgb, var(--text-primary) 7%, transparent); color: var(--text-secondary); font-weight: 500; } /* 在哪種底色上都看得到 */
+.tag.tag-long { white-space: normal; } /* 長的標籤（待確認：…）：手機上換行，不撐出畫面 */
+
+/* 看起來像文字的按鈕（「全部 ›」「改」；來源：shopdesk 的 btn-ghost、manman／collections 的 link-btn）。手機上一樣 44px（檔尾） */
+.btn-text { background: none; border: 1px solid transparent; color: var(--accent); padding-inline: 0.4rem; }
+@media (hover: hover) { .btn-text:hover { text-decoration: underline; } }
+
+/* 小圖（ui.thumb；讀不到的圖自動換成空框；來源：shopdesk） */
+.thumb { width: 56px; height: 56px; object-fit: cover; border-radius: var(--radius-sm); background: var(--bg-input); display: block; flex: none; }
+.thumb-empty { border: 1px dashed var(--border-color); background: none; }
+
+/* 讀取中：整塊變淡；文字旁的轉圈（來源：finance-watcher） */
+.is-loading { opacity: 0.5; transition: opacity 0.2s; }
+.spinner { display: inline-block; width: 1em; height: 1em; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin 0.8s linear infinite; vertical-align: -0.15em; }
+@media (prefers-reduced-motion: reduce) { .spinner { animation: none; border-right-color: currentColor; opacity: 0.6; } }
+
+/* 收起來的次要內容（「看全部」「已完成的」；來源：finance-watcher 的 fold、manman 的 done-list） */
+details.fold > summary { cursor: pointer; font-size: 0.85rem; color: var(--text-secondary); }
+details.fold[open] > summary { margin-bottom: 8px; }
+
+/* 空狀態下面的按鈕置中 */
+.empty-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 10px; }
+
+/* 小工具 */
+.nowrap { white-space: nowrap; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; } /* 只給報讀器念 */
+.lbl-short { display: none; } /* <span class="lbl-long">完整的字</span><span class="lbl-short">短</span>：手機換短的 */
+@media (max-width: 599px) {
+  .lbl-long { display: none; }
+  .lbl-short { display: inline; }
+  .wide-only { display: none; } /* 手機擠不下的補充 */
+}
+
+/* 手機清單表格（<table class="m-list">，ui.initListTables 幫每格貼表頭的字；來源：finance-watcher）：
+   手機上每列變一塊，不用左右滑。表頭的 data-m 決定放哪：top 第一行左、end 第一行右（最重要的數字）、wide 自己一行、
+   act 按鈕靠右、end-act 第一行最右的按鈕、hide 手機不顯示。矩陣（要左右對照的）用 <table class="scroll-grid">：手機左右滑、第一欄固定 */
+@media (max-width: 599px) {
+  .table-wrap:has(> .m-list) { overflow-x: visible; }
+  .m-list, .m-list :is(tbody, tfoot) { display: block; }
+  .m-list thead { display: none; }
+  .m-list tr { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 16px; padding: 10px 2px; border-bottom: 1px solid var(--divider); }
+  .m-list tbody tr:last-child { border-bottom: none; }
+  .m-list tfoot tr { border-top: 1px solid var(--border-color); border-bottom: none; }
+  .m-list tr::after { content: ''; order: 2; flex-basis: 100%; height: 0; } /* 第一行到這裡結束 */
+  .m-list td { order: 3; padding: 0; border: none; background: none; white-space: normal; font-size: 0.85rem; }
+  .m-list td:empty, .m-list td[data-m="hide"] { display: none; }
+  .m-list td:is([data-label]:not([data-m]), [data-m="wide"])::before { content: attr(data-label); display: block; font-size: 0.72rem; color: var(--text-secondary); }
+  .m-list td[data-m="top"] { order: 0; font-size: 0.9rem; }
+  .m-list td:is([data-m="end"], [data-m="act"]) { margin-left: auto; }
+  .m-list td[data-m="end"] { order: 1; text-align: right; font-weight: 600; }
+  .m-list td[data-m="end-act"] { order: 1; margin-left: 8px; }
+  .m-list td[data-m="wide"] { flex-basis: 100%; }
+  .m-list td[colspan]:not([data-m]) { order: 0; flex-basis: 100%; }
+  .m-list tr.row-bad { background: var(--red-bg); }
+  .m-list tr.row-bad td { background: none; }
+}
+
+/* 標題列右邊有一排選項（data-segmented）：手機上獨佔一行、平分寬度（來源：shopdesk） */
+@media (max-width: 599px) {
+  .header-actions:has(.seg-select) { flex-basis: 100%; }
+  .header-actions .seg-select { flex-basis: 100%; width: 100%; }
+  .header-actions .seg-select .chart-type-btn { flex: 1 1 0; min-width: 0; padding: 6px 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+}
+
+/* 隱私權、使用條款這種長文字頁（來源：shopdesk、finance-watcher） */
+.legal-page { max-width: 760px; margin: 0 auto; padding: 24px 16px 48px; }
+.legal-page h1 { font-size: 1.5rem; margin-bottom: 4px; color: var(--text-heading); }
+.legal-page h2 { font-size: 1.1rem; margin: 24px 0 8px; color: var(--text-heading); }
+.legal-page p, .legal-page li { line-height: 1.75; }
+.legal-page ul { padding-left: 1.2em; }
+
+/* 無障礙基本款：鍵盤焦點一律看得到；手指點的裝置（pointer: coarse）每個按鈕、欄位、展開列至少 44×44px。
+   放在檔尾：元件自己的 min-height 蓋不過它（來源：finance-watcher 的 touch.css）。網站自己做的小按鈕也會被撐到 44px：
+   放在一句話或表格裡的，用 margin-block: -12px 讓點的範圍蓋過行高、不把那一行撐高 */
+:where(a, button, select, summary, [tabindex], label.btn):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (pointer: coarse) {
+  :is(.btn, button, select, input:not([type="checkbox"], [type="radio"], [type="range"], [type="hidden"]), .chart-type-btn, summary, .back-link) { min-height: 44px; }
+  :is(.btn, button, .chart-type-btn) { min-width: 44px; }
+  :is(.btn-icon, .sync-pill, .modal-close, .chip-x, .search-clear) { display: inline-flex; align-items: center; justify-content: center; }
+  /* 平分一列的（底部分頁、拉滿的選項列）：寬度跟著分，不用 44 */
+  .nav-tabs .tab-btn { min-width: 0; }
+  /* 勾選框是點整個 label：label 就是點的範圍 */
+  label:has(> input[type="checkbox"], > input[type="radio"]) { min-height: 44px; align-items: center; }
+  /* 搜尋框的 ✕ 變 44px：打的字不要被蓋住 */
+  .search-field input { padding-right: 48px; }
+  .chip-x { margin-block: -12px; }
+  .check-cell { min-width: 44px; margin: -10px -12px; }
+}

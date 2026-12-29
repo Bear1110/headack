@@ -28,12 +28,16 @@ export async function build(out, root = ROOT) {
     for (const [tag, , file] of html.matchAll(ASSET)) {
       files[file] ??= `/* @BUILD@ */\n${await bundle(root, file, tag.includes('type="module"'))}`; // sw.js 靠第一行確認拿到的是這一版
     }
-    files[page] = html.replace(ASSET, '$1="$2?v=@BUILD@"').replace('<html ', '<html data-build="@BUILD@" ');
+    // data-sw：有 sw.js 才寫，js/update.js 看它決定要不要註冊 service worker（沒有 sw.js 的網站改看首頁的 ETag）
+    const sw = top.includes('sw.js') ? 'data-sw ' : '';
+    files[page] = html.replace(ASSET, '$1="$2?v=@BUILD@"').replace('<html ', `<html data-build="@BUILD@" ${sw}`);
   }
   if (top.includes('sw.js')) files['sw.js'] = await readFile(join(root, 'sw.js'), 'utf8');
 
-  const icons = (await readdir(join(root, 'icons'), { withFileTypes: true })).filter((f) => f.isFile()).map((f) => `icons/${f.name}`);
-  const copies = [...top.filter((f) => f === '_headers' || /\.(webmanifest|xml|txt)$/.test(f)), ...icons];
+  // 原樣複製：icons/、vendor/（第三方程式庫，檔名帶版本，例如 finance-watcher 的圖表）
+  const dirFiles = async (dir) => (top.includes(dir) ? (await readdir(join(root, dir), { recursive: true, withFileTypes: true }))
+    .filter((f) => f.isFile()).map((f) => join(f.parentPath, f.name).slice(root.length).replace(/^[\\/]/, '').replaceAll('\\', '/')) : []);
+  const copies = [...top.filter((f) => f === '_headers' || /\.(webmanifest|xml|txt)$/.test(f)), ...await dirFiles('icons'), ...await dirFiles('vendor')];
   const hash = createHash('sha256');
   for (const [name, text] of Object.entries(files)) hash.update(name).update(text);
   for (const f of copies) hash.update(f).update(await readFile(join(root, f)));
