@@ -2,9 +2,9 @@
 // 看起來像選到（例如膠囊取消了還亮著）。所以每條 :hover 規則都要包在 @media (hover: hover) 裡。
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 
-const FILES = ['css/styles.css'];
+const FILES = readdirSync(new URL('../css/', import.meta.url), { recursive: true }).filter((f) => f.endsWith('.css')).map((f) => `css/${f}`);
 
 /** 沒包在 @media (hover: hover) 裡的 :hover 選擇器 */
 function bareHover(css) {

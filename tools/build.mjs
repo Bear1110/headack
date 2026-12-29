@@ -1,4 +1,4 @@
-// 產生要發布的網站：node tools/build.mjs [輸出資料夾，預設 dist]（GitHub Actions 發布前會跑，見 .github/workflows/site.yml）
+// 產生要發布的網站：node tools/build.mjs [輸出資料夾，預設 dist]（部署前會跑：GitHub Actions 看 .github/workflows/site.yml，Cloudflare 看 wrangler.jsonc）
 // 每個 HTML 載入的 js/*.js、css/*.css 合併壓縮後放在原本的路徑（js/app.js 會包進它 import 的所有模組），
 // 並把這一版的內容雜湊寫進 HTML（data-build、?v=）和 sw.js。原始檔不用建置就能在本機開。
 // 來源：reze-helper/tools/build.mjs（什麼時候要用見 docs/speed.md），各網站共用同一份，改了要一起同步。
@@ -33,7 +33,7 @@ export async function build(out, root = ROOT) {
   if (top.includes('sw.js')) files['sw.js'] = await readFile(join(root, 'sw.js'), 'utf8');
 
   const icons = (await readdir(join(root, 'icons'), { withFileTypes: true })).filter((f) => f.isFile()).map((f) => `icons/${f.name}`);
-  const copies = [...top.filter((f) => /\.(webmanifest|xml|txt)$/.test(f)), ...icons];
+  const copies = [...top.filter((f) => f === '_headers' || /\.(webmanifest|xml|txt)$/.test(f)), ...icons];
   const hash = createHash('sha256');
   for (const [name, text] of Object.entries(files)) hash.update(name).update(text);
   for (const f of copies) hash.update(f).update(await readFile(join(root, f)));
