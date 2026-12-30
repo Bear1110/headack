@@ -121,8 +121,8 @@ body {
 
 h1 { font-size: 1.15rem; margin: 0; }
 
-/* 線條 icon：跟著文字顏色 */
-.icon { width: 1.25em; height: 1.25em; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+/* 線條圖示，跟著文字顏色：ui.js 的 svgIcon（<svg><use href="#i-名稱"/></svg>）和 data-icon 填進去的都是這種；共用卡片的 .i svg 比這個具體，維持範本的大小 */
+svg:has(> use) { width: 1.25em; height: 1.25em; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 [data-icon] { display: inline-flex; }
 h2 { font-size: 1rem; margin: 0 0 .5rem; }
 
@@ -144,14 +144,13 @@ h2 { font-size: 1rem; margin: 0 0 .5rem; }
 .top-actions { display: flex; align-items: center; gap: .5rem; min-width: 0; }
 .sync { display: flex; align-items: center; gap: .5rem; min-width: 0; }
 .sync-status { display: inline-flex; align-items: center; gap: .25rem; font-size: .85rem; color: var(--text-muted); white-space: nowrap; min-width: 0; }
-.sync-status .icon { width: 22px; height: 22px; }
-.sync-status[data-kind="cloudCheck"] { color: var(--green); }
-.sync-status[data-kind="cloudUp"] { color: var(--accent); }
-.sync-status[data-kind="cloudOff"] { color: var(--yellow-ink); }
-.sync-status[data-kind="cloudSync"] .icon { animation: pulse 1.2s ease-in-out infinite; }
-@media (prefers-reduced-motion: reduce) { .icon { animation: none !important; } } /* 讀取中的閃爍：減少動態時不動，靠文字說明 */
+.sync-status svg:has(> use) { width: 22px; height: 22px; }
+.sync-status[data-kind="cloud-check"] { color: var(--green); }
+.sync-status[data-kind="cloud-up"] { color: var(--accent); }
+.sync-status[data-kind="cloud-off"] { color: var(--yellow-ink); }
+.sync-status[data-kind="cloud-sync"] svg:has(> use) { animation: pulse 1.2s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { svg:has(> use) { animation: none !important; } } /* 讀取中的閃爍：減少動態時不動，靠文字說明 */
 @keyframes pulse { 50% { opacity: .35; } }
-.sync-count { font-weight: 700; font-variant-numeric: tabular-nums; }
 .sync-text { display: none; }
 /* 權杖過期的「重新連線」：跟同步狀態一樣是雲朵圖示（可點），不是文字按鈕 */
 #btn-signin.reconnect {
@@ -159,10 +158,10 @@ h2 { font-size: 1rem; margin: 0 0 .5rem; }
   border: 0; background: none; color: var(--yellow-ink); font-weight: 400;
 }
 #btn-signin.reconnect[hidden] { display: none; }
-#btn-signin.reconnect .icon { width: 22px; height: 22px; }
+#btn-signin.reconnect svg:has(> use) { width: 22px; height: 22px; }
 
 .install-steps { margin: .5rem 0 0; padding-inline-start: 1.4rem; display: flex; flex-direction: column; gap: .6rem; line-height: 1.6; }
-.install-steps .icon { vertical-align: -0.25em; color: var(--accent); }
+.install-steps svg:has(> use) { vertical-align: -0.25em; color: var(--accent); }
 
 
 /* 示範模式橫幅：一直顯示，避免誤以為是自己的資料 */
@@ -183,7 +182,7 @@ h2 { font-size: 1rem; margin: 0 0 .5rem; }
   color: var(--text-muted); cursor: pointer; min-height: var(--tap);
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
 }
-.nav-icon .icon { width: 24px; height: 24px; }
+.nav-icon svg:has(> use) { width: 24px; height: 24px; }
 .nav button.active { color: var(--accent); font-weight: 700; }
 
 @media (max-width: 899px) {
@@ -248,17 +247,17 @@ body[data-view="settings"] #view-settings { display: flex; }
 .record-dur::before { content: '· '; }
 .record-tags { display: flex; flex-wrap: wrap; gap: .3rem; margin-top: .35rem; }
 .record-tags .tag { display: inline-flex; align-items: center; gap: .25rem; } /* 前面的小圖示跟字隔開 */
-.tag .icon { width: 13px; height: 13px; flex: none; }
-.tag.med .icon { color: var(--accent); }
+.tag svg:has(> use) { width: 13px; height: 13px; flex: none; }
+.tag.med svg:has(> use) { color: var(--accent); }
 .tag.aura { color: var(--text-primary); background: color-mix(in srgb, var(--aura) 18%, transparent); }
-.tag.aura .icon { color: var(--aura); }
+.tag.aura svg:has(> use) { color: var(--aura); }
 .list-month { list-style: none; margin: .75rem 0 .1rem; font-size: .85rem; font-weight: 700; color: var(--text-muted); }
 .list-month:first-child { margin-top: 0; }
 .list-filters { margin-bottom: .25rem; display: flex; flex-direction: column; gap: .5rem; }
 .list-filters[hidden] { display: none; }
 .list-filters .chip-toggle:disabled { opacity: .5; }
-.list-filters .chip-toggle .icon { width: 14px; height: 14px; margin-inline-end: .2rem; vertical-align: -2px; color: var(--aura); }
-.list-filters .chip-toggle[aria-pressed="true"] .icon { color: inherit; }
+.list-filters .chip-toggle svg:has(> use) { width: 14px; height: 14px; margin-inline-end: .2rem; vertical-align: -2px; color: var(--aura); }
+.list-filters .chip-toggle[aria-pressed="true"] svg:has(> use) { color: inherit; }
 .btn.huge:active { transform: scale(.98); }
 
 /* 理念 */
@@ -272,9 +271,9 @@ body[data-view="settings"] #view-settings { display: flex; }
 /* 開始很久還沒結束：邊框改警示色，加一行提醒 */
 .ongoing.stale { border-color: var(--yellow-ink); }
 .ongoing-meds { display: flex; align-items: flex-start; gap: .4rem; margin: 0 0 .5rem; color: var(--text-primary); }
-.ongoing-meds .icon { width: 18px; height: 18px; flex: none; margin-top: .1em; color: var(--accent); }
+.ongoing-meds svg:has(> use) { width: 18px; height: 18px; flex: none; margin-top: .1em; color: var(--accent); }
 .ongoing-note { display: flex; align-items: flex-start; gap: .4rem; margin-top: .6rem; padding: .5rem .65rem; border-radius: var(--radius-sm); line-height: 1.4; }
-.ongoing-note .icon { width: 18px; height: 18px; flex: none; margin-top: .1em; }
+.ongoing-note svg:has(> use) { width: 18px; height: 18px; flex: none; margin-top: .1em; }
 .intensity-pick { display: grid; grid-template-columns: repeat(5, 1fr); gap: .4rem; }
 .intensity-pick button {
   appearance: none; font: inherit; font-weight: 700; cursor: pointer;
@@ -412,7 +411,7 @@ body[data-view="settings"] #view-settings { display: flex; }
 .health-day { border-top: 1px solid var(--border-color); padding-top: .5rem; }
 .health-day h5 { margin: 0 0 .25rem; font-size: .85rem; color: var(--text-muted); }
 .health-day p { margin: .2rem 0; display: flex; gap: .4rem; align-items: flex-start; }
-.health-day .icon { width: 18px; height: 18px; margin-top: .1em; }
+.health-day svg:has(> use) { width: 18px; height: 18px; margin-top: .1em; }
 
 /* 統計：篩選列 */
 #view-stats { gap: 1rem; }
@@ -533,7 +532,7 @@ th[title] { cursor: help; text-decoration: underline dotted; text-underline-offs
 .site-footer nav { display: inline-flex; align-items: center; gap: .3rem; flex-wrap: wrap; justify-content: center; }
 .footer-gh { display: inline-flex; align-items: center; }
 @media (hover: hover) { .footer-gh:hover { color: var(--text-primary); } } /* 手機點過會留著 :hover，看起來像選到 */
-.footer-gh .icon { width: 18px; height: 18px; }
+.footer-gh svg:has(> use) { width: 18px; height: 18px; }
 .footer-version { font-size: .75rem; opacity: .7; font-variant-numeric: tabular-nums; }
 
 /* 隱私權政策、服務條款等文件頁：沒有底部分頁列 */
@@ -695,13 +694,13 @@ dialog.confirm-dialog h2 { font-size: 1.1rem; }
 
 /* 設定：分組標題、卡片標題 icon */
 .card-title { display: flex; align-items: center; gap: .5rem; }
-.card-title .icon { color: var(--accent); width: 20px; height: 20px; }
-.danger-zone .card-title .icon { color: var(--red); }
+.card-title svg:has(> use) { color: var(--accent); width: 20px; height: 20px; }
+.danger-zone .card-title svg:has(> use) { color: var(--red); }
 
 /* 首頁「尚未備份」卡片 */
 .backup-card { border-color: color-mix(in srgb, var(--yellow-ink) 55%, var(--border-color)); background: color-mix(in srgb, var(--yellow-bg) 70%, var(--bg-card)); }
 .backup-card .card-title { color: var(--yellow-ink); }
-.backup-card .card-title .icon { color: var(--yellow-ink); }
+.backup-card .card-title svg:has(> use) { color: var(--yellow-ink); }
 .backup-card p { margin: .4rem 0 .8rem; line-height: 1.6; }
 .backup-card .btn { width: 100%; }
 
@@ -719,7 +718,7 @@ dialog.confirm-dialog h2 { font-size: 1.1rem; }
 .summary-note { font-size: .8rem; color: var(--text-muted); display: inline-flex; gap: .25rem; align-items: center; }
 .summary-card[data-tone="warn"] { border-color: var(--yellow-ink); }
 .summary-card[data-tone="warn"] .summary-note { color: var(--yellow-ink); font-weight: 600; }
-.summary-note .icon { width: 14px; height: 14px; }
+.summary-note svg:has(> use) { width: 14px; height: 14px; }
 
 /* 新手三步驟 */
 .onboarding[hidden] { display: none; }
@@ -734,7 +733,7 @@ dialog.confirm-dialog h2 { font-size: 1.1rem; }
 }
 .onboard-step[aria-current="step"] .onboard-mark { border-color: var(--accent); color: var(--accent); }
 .onboard-step[data-done="true"] .onboard-mark { background: var(--green); border-color: var(--green); color: var(--bg-card); }
-.onboard-mark .icon { width: 16px; height: 16px; }
+.onboard-mark svg:has(> use) { width: 16px; height: 16px; }
 .onboard-step .actions { margin-top: .5rem; }
 .onboard-step .actions .btn { flex: none; }
 
@@ -820,7 +819,7 @@ dialog.quick-dialog::backdrop { background: var(--qf-backdrop); }
   padding: 0 .9rem; min-height: var(--tap); border-radius: var(--radius-sm); font: inherit; font-size: .9rem; font-weight: 600;
   border: 1px solid var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--bg-card)); color: var(--accent);
 }
-.ai-chip .icon { width: 18px; height: 18px; }
+.ai-chip svg:has(> use) { width: 18px; height: 18px; }
 
 /* 匯入 */
 .file-pick { display: flex; flex-direction: column; gap: .35rem; margin-top: .75rem; font-size: .85rem; color: var(--text-muted); }
@@ -894,7 +893,7 @@ body[data-view="list"] .fab { display: grid; place-items: center; }
     display: flex; gap: .25rem;
   }
   .nav button { flex-direction: row; gap: .4rem; font-size: .9rem; padding: .4rem 1rem; border-radius: 999px; min-height: 36px; }
-  .nav-icon .icon { width: 18px; height: 18px; }
+  .nav-icon svg:has(> use) { width: 18px; height: 18px; }
   .sync-text { display: inline; }
   .sync-count { display: none; } /* 桌機已有完整文字 */
   .nav button.active { background: color-mix(in srgb, var(--accent) 14%, transparent); }
@@ -936,8 +935,8 @@ body[data-view="list"] .fab { display: grid; place-items: center; }
   /* 分頁切換：底部/頂部分頁按鈕的顏色與底色漸變 */
   .nav button { transition: flex-grow .32s cubic-bezier(.3, .7, .2, 1), opacity .2s, visibility .32s, font-size .2s, color .18s ease, background-color .18s ease; } /* flex-grow 以下：手機分頁列縮成小圓 */
   @media (max-width: 899px) { .nav { transition: width .32s cubic-bezier(.3, .7, .2, 1), height .32s cubic-bezier(.3, .7, .2, 1); } }
-  .nav-icon .icon { transition: transform .18s ease; }
-  .nav button.active .nav-icon .icon { transform: scale(1.08); }
+  .nav-icon svg:has(> use) { transition: transform .18s ease; }
+  .nav button.active .nav-icon svg:has(> use) { transform: scale(1.08); }
 
   /* 主按鈕：按下去感覺得到 */
   .btn.huge { transition: transform .12s ease, box-shadow .12s ease; }
@@ -965,10 +964,10 @@ body[data-view="list"] .fab { display: grid; place-items: center; }
 .source-strip[hidden] { display: none; }
 .src-chip { display: inline-flex; align-items: center; gap: .35rem; }
 .src-chip .src-name { color: var(--text-primary); font-weight: 600; }
-.src-chip .icon, .src-icon .icon { width: 16px; height: 16px; }
-[data-tone="ok"] > .icon, [data-tone="ok"] .src-icon { color: var(--green); }
-[data-tone="warn"] > .icon, [data-tone="warn"] .src-icon { color: var(--yellow-ink); }
-[data-tone="busy"] .icon { animation: pulse 1.2s ease-in-out infinite; }
+.src-chip svg:has(> use), .src-icon svg:has(> use) { width: 16px; height: 16px; }
+[data-tone="ok"] > svg:has(> use), [data-tone="ok"] .src-icon { color: var(--green); }
+[data-tone="warn"] > svg:has(> use), [data-tone="warn"] .src-icon { color: var(--yellow-ink); }
+[data-tone="busy"] svg:has(> use) { animation: pulse 1.2s ease-in-out infinite; }
 .sources-list { list-style: none; margin: .5rem 0 0; padding: 0; display: grid; gap: .75rem; }
 .src-row { display: flex; gap: .6rem; align-items: flex-start; }
 .src-row .src-icon { flex: none; width: 20px; display: inline-flex; justify-content: center; padding-top: .15rem; }

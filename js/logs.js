@@ -4,11 +4,7 @@
 // 來源：shopdesk（揀貨紀錄、庫存異動）。
 
 import * as db from './db.js';
-import * as siteConfig from './config.js';
-// 換個名字再讀：config.js 沒寫的選用設定，esbuild 建置時才不會警告（import-is-undefined）；行為跟直接讀一樣
-const config = siteConfig;
-
-const LOG_TABS = config.LOG_TABS ?? [];
+import { LOG_TABS } from './site.js';
 
 // 一格最多 5 萬字：pending_log 也會同步到試算表，一筆太大會被截斷。切成一筆一筆不超過這麼多字
 const CHUNK = 40000;

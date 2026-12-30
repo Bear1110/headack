@@ -5,7 +5,10 @@
 // - 沒建置：載入時記下首頁的 ETag（沒有就用 Last-Modified），每次回到前景再問一次，不一樣就是網站更新了。
 // 有新版時：這次打開（或回到前景）之後還沒碰過畫面、也沒在填東西，就直接重新整理（使用者不用做任何事）；
 // 已經在用就呼叫 ask() 顯示提醒條，等使用者按「重新整理」（updateNow）；沒按的話，下次從背景回來再看一次。
+// 重新整理前會先等進行中的同步結束（js/cloud/sync.js 的 idle）、再呼叫網站的 save，網站不用自己等同步。
 // 來源：finance-watcher、headack、shopdesk、reze-helper 四份合併。
+
+import { idle as syncIdle } from './cloud/sync.js';
 
 // 打字的欄位才算（勾選、日期／月份這類選擇器重選一次就好，日曆的月份切換也是這種）
 const TEXT_FIELDS = 'textarea, input:not([type=hidden], [type=checkbox], [type=radio], [type=search], [type=button], [type=submit], [type=reset], [type=date], [type=month], [type=week], [type=time], [type=datetime-local], [type=range], [type=color], [type=file])';
@@ -14,7 +17,7 @@ const TEXT_FIELDS = 'textarea, input:not([type=hidden], [type=checkbox], [type=r
  * 使用者是不是正在填東西：開著視窗、游標在欄位裡、或頁面上有打了字的欄位（值跟畫面畫出來時不一樣）。
  * 這時重新整理會弄丟內容。判斷錯了只會變成顯示提醒條，不會丟資料。
  */
-export function isBusy() {
+function isBusy() {
   if (document.querySelector('dialog[open]')) return true;
   if (document.activeElement?.matches('input, textarea, select, [contenteditable="true"]')) return true;
   return [...document.querySelectorAll(TEXT_FIELDS)].some((i) => i.value !== i.defaultValue);
@@ -28,9 +31,9 @@ const inUse = () => touched || ui.busy();
 /**
  * 開始留意新版。
  * ask：顯示「網站有新版本 → 重新整理」（按鈕呼叫 updateNow()）。
- * save：重新整理前要先做完的事，可以回傳 Promise（把修改寫進 localStorage、等進行中的同步結束，例如
- *   async () => { await sync.idle(); db.saveNow(); }）。同步寫到一半重新整理，「先寫上試算表、回來才清」的東西會再寫一次。
- * busy：預設 isBusy，網站有自己的判斷再傳。
+ * save：重新整理前要先做完的事，可以回傳 Promise（通常是 db.saveNow：把修改寫進 localStorage）。
+ *   進行中的同步這裡會先等它結束（同步寫到一半重新整理，「先寫上試算表、回來才清」的東西會再寫一次），網站不用自己等。
+ * busy：預設看有沒有開著視窗、正在填東西（isBusy），網站有自己的判斷再傳。
  */
 export function watchForUpdate({ ask, save = () => {}, busy = isBusy }) {
   ui = { ask, save, busy };
@@ -47,11 +50,22 @@ function settled(run) {
   return Promise.race([done, new Promise((resolve) => setTimeout(resolve, 10_000, false))]);
 }
 
+/** 離開前要做完的：等進行中的同步結束，再讓網站存好 */
+async function beforeLeave() {
+  await syncIdle();
+  await ui.save();
+}
+
+/** 可以直接換新版了嗎：沒在用、存好了（最多等 10 秒）、等的時候也沒開始用。false 就該顯示提醒條 */
+async function readyToLeave() {
+  if (inUse()) return false;
+  return (await settled(beforeLeave)) && !inUse();
+}
+
 /** 沒在用就存好、重新整理；在用就顯示提醒條 */
 async function reload() {
   if (leaving) return; // 使用者按的那一次會處理
-  if (inUse()) return ui.ask();
-  if (!await settled(ui.save) || inUse()) return ui.ask(); // 沒存好，或等的時候開始用了
+  if (!await readyToLeave()) return ui.ask();
   location.reload();
 }
 
@@ -62,7 +76,7 @@ export async function updateNow() {
   const sw = navigator.serviceWorker;
   const reg = await sw?.getRegistration();
   if (reg) await settled(() => takeNew(sw, reg));
-  await settled(ui.save); // 新版等太久沒換成也要先存
+  await settled(beforeLeave); // 新版等太久沒換成也要先存
   if (!wasBusy && ui.busy()) { // 等的時候又開始填東西
     leaving = false;
     return ui.ask();
@@ -131,8 +145,7 @@ async function watchWorker(build) {
     const next = await buildOf(waiting);
     // 頁面本身已經是這一版（剛從網路拿的）：換上不會動到畫面
     if (next === build) return waiting.postMessage('activate');
-    if (inUse()) return ui.ask();
-    if (!await settled(ui.save) || inUse()) return ui.ask(); // 換上就會重新整理（controllerchange），先存好
+    if (!await readyToLeave()) return ui.ask(); // 換上就會重新整理（controllerchange），先存好
     waiting.postMessage('activate');
   };
   reg.addEventListener('updatefound', () => {

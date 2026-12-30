@@ -2,8 +2,7 @@ import { LIST_FLAGS, LIST_SORTS, listRecords, needsDetails, isOngoing } from './
 import * as store from './store.js';
 import * as db from './db.js';
 import * as sync from './cloud/sync.js';
-import { toast as uiToast, guardSubmit, initListTables, confirmModal, confirmTyped, closeModal, modal, applyIcons as applySharedIcons, initSegmented, esc } from './ui.js';
-import { tr } from './strings.js';
+import { toast, toastUndo, initDataToasts, guardSubmit, initListTables, confirmModal, confirmTyped, modal, applyIcons, svgIcon, initSegmented, esc, openDialog, dismissDialog, downloadFile, copyText, optionsOf } from './ui.js';
 import { fontSizeCard } from './fontsize.js';
 import { installCard, install, onInstallChange } from './install.js';
 import { OPTIONS, MED_BY_CODE, newId, newDose } from './schema.js';
@@ -12,7 +11,6 @@ import { t, getLang, setLang, initI18n, formatList, LANGS, dateLabel, clockLabel
 import { addDays, localDate, daysCovered, monthStats, dayDiff, medDayOffset, hasTime } from './stats.js';
 import { createStatsView } from './statsview.js';
 import { createQuickFlow } from './quickflow.js';
-import { applyIcons, icon } from './icons.js';
 import { APP_VERSION } from './version.js';
 import { updateNow, watchForUpdate } from './update.js';
 import { initTabbar, expandTabbar } from './tabbar.js';
@@ -24,15 +22,6 @@ import { sheetStatus, healthStatus, emptyState, isFailed } from './freshness.js'
 const $ = (sel) => document.querySelector(sel);
 const pad = (n) => String(n).padStart(2, '0');
 const isRtl = () => document.documentElement.dir === 'rtl';
-// 打開對話框。焦點放哪：有滑鼠的電腦放在第一個欄位（可以直接打字）；手機放在對話框本身，
-// 不要一打開就跳鍵盤，也不會框住標題列的 ✕（它是第一個能按的東西）。要指定某一欄就在打開後自己 focus。
-function openDialog(dialog) {
-  dialog.showModal();
-  const first = [...dialog.querySelectorAll('input, textarea, select')].find((el) =>
-    !el.disabled && !['hidden', 'checkbox', 'radio', 'color'].includes(el.type) && el.getClientRects().length);
-  if (first && matchMedia('(hover: hover) and (pointer: fine)').matches) first.focus();
-  else { dialog.tabIndex = -1; dialog.focus({ preventScroll: true }); }
-}
 
 // 一組 role=radio 按鈕：依 data-* 的值同步 aria-checked
 const syncRadios = (selector, key, value) => document.querySelectorAll(selector).forEach((b) => b.setAttribute('aria-checked', String(b.dataset[key] === value)));
@@ -57,10 +46,6 @@ function nowLocal() {
   return `${localDate(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-function escapeHtml(s) {
-  return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-}
-
 function formatDateTime(iso) {
   if (!iso) return '';
   const d = new Date(iso);
@@ -73,15 +58,10 @@ function formatDuration(start, end) {
   return t('list.duration', { h: Math.floor(mins / 60), m: mins % 60 });
 }
 
-// 訊息用共用的 ui.js toast。action：{ label, run }，例如「復原」；有按鈕時停留久一點
-function toast(msg, ms = 3000, action = null) {
-  uiToast(msg, 'info', action ? { action: { label: action.label, run: action.run }, timeout: Math.max(ms, 6000) } : {});
-}
-
-// 存檔失敗（文字太長、這台存不進去）：資料沒存好要明講
+// 存檔失敗（例如匯入時文字太長）：資料沒存好要明講，紅色、停久一點
 function saveFailed(e) {
   console.error(e);
-  toast(t('error.save', { msg: e.message }), 8000);
+  toast(t('error.save', { msg: e.message }), 'error', { timeout: 8000 });
 }
 
 // 手機上的觸覺回饋（支援的瀏覽器才會震動，例如 Android；iOS 網頁不支援，安靜略過）
@@ -90,10 +70,7 @@ const buzz = (ms = 20) => { try { navigator.vibrate?.(ms); } catch { /* ignore *
 // 刪除後可復原：把整筆紀錄當新紀錄加回去
 function deleteWithUndo(record) {
   store.deleteRecord(record.id);
-  toast(t('undo.deleted'), 6000, {
-    label: t('undo.undo'),
-    run: () => store.saveRecord({ ...record, updated_at: new Date().toISOString() }, { isNew: true }),
-  });
+  toastUndo(t('undo.deleted'), () => store.saveRecord({ ...record, updated_at: new Date().toISOString() }, { isNew: true }));
 }
 
 // ---------- 同步 ----------
@@ -111,7 +88,7 @@ function signIn({ quiet = false } = {}) {
     .then(() => fillWeather())
     .catch((e) => {
       if (e.message === 'superseded' || quiet) return;
-      toast(e.message === 'popup_failed_to_open' ? t('error.popup') : t('error.auth'));
+      toast(e.message === 'popup_failed_to_open' ? t('error.popup') : t('error.auth'), 'error', { timeout: 8000 });
     });
 }
 
@@ -175,7 +152,7 @@ function save(record, isNew, { quiet = false } = {}) {
   record.updated_at = now;
   if (isNew) record.created_at = now;
   store.saveRecord(record, { isNew });
-  if (!quiet) toast(t('log.saved'));
+  if (!quiet) toast(t('log.saved'), 'info');
   fillWeather();
 }
 
@@ -218,7 +195,7 @@ function enableWeather() {
     })
     .catch(() => {
       weather.setPref('off');
-      toast(t('weather.locationDenied'));
+      toast(t('weather.locationDenied'), 'info');
       render();
     });
 }
@@ -286,8 +263,8 @@ function healthDayHtml(day) {
   ].filter(([, text]) => text);
   if (!lines.length) return '';
   return `<div class="health-day">
-    <h5>${escapeHtml(t('health.title'))}</h5>
-    ${lines.map(([ic, text]) => `<p class="small">${icon(ic)}${escapeHtml(text)}</p>`).join('')}
+    <h5>${esc(t('health.title'))}</h5>
+    ${lines.map(([ic, text]) => `<p class="small">${svgIcon(ic)}${esc(text)}</p>`).join('')}
   </div>`;
 }
 
@@ -307,7 +284,7 @@ function currentHealthStatus() {
 }
 
 // tone：ok ✓、warn ⚠、busy（讀取中）、空白（關閉）；顏色以外一律有圖示
-const sourceIcon = (tone) => ({ ok: icon('check'), warn: icon('alert'), busy: icon('cloudSync') }[tone] ?? '');
+const sourceIcon = (tone) => ({ ok: svgIcon('check'), warn: svgIcon('alert'), busy: svgIcon('cloud-sync') }[tone] ?? '');
 
 // 一個來源：主狀態一句（首頁狀態列只用這句），加上時間細節（設定裡顯示）
 function sheetLines(s) {
@@ -331,12 +308,12 @@ function healthLines(h) {
   return { main, details };
 }
 
-const sourceChipHtml = (key, st, l) => `<span class="src-chip" data-tone="${st.tone}">${sourceIcon(st.tone)}<span><span class="src-name">${escapeHtml(t(`src.${key}`))}</span> ${escapeHtml(l.main)}${st.pending ? ` · ${escapeHtml(t('sync.pending', { n: st.pending }))}` : ''}</span></span>`;
+const sourceChipHtml = (key, st, l) => `<span class="src-chip" data-tone="${st.tone}">${sourceIcon(st.tone)}<span><span class="src-name">${esc(t(`src.${key}`))}</span> ${esc(l.main)}${st.pending ? ` · ${esc(t('sync.pending', { n: st.pending }))}` : ''}</span></span>`;
 
 const sourceRowHtml = (key, st, l) => `<li class="src-row" data-tone="${st.tone}">
     <span class="src-icon">${sourceIcon(st.tone)}</span>
-    <div><strong>${escapeHtml(t(`src.${key}`))}</strong><span class="src-main">${escapeHtml(l.main)}</span>
-      ${l.details.map((d) => `<span class="src-detail">${escapeHtml(d)}</span>`).join('')}</div>
+    <div><strong>${esc(t(`src.${key}`))}</strong><span class="src-main">${esc(l.main)}</span>
+      ${l.details.map((d) => `<span class="src-detail">${esc(d)}</span>`).join('')}</div>
   </li>`;
 
 let refreshing = false;
@@ -347,7 +324,7 @@ function renderSources(s = currentSheetStatus()) {
   if (s.state === 'demo') {
     strip.hidden = true;
     btn.hidden = true;
-    $('#sources-list').innerHTML = `<li class="src-row"><div>${escapeHtml(t('demo.banner'))}</div></li>`;
+    $('#sources-list').innerHTML = `<li class="src-row"><div>${esc(t('demo.banner'))}</div></li>`;
     return;
   }
   const rows = [['sheet', s, sheetLines(s)], ...(h ? [['health', h, healthLines(h)]] : [])];
@@ -359,7 +336,7 @@ function renderSources(s = currentSheetStatus()) {
   btn.hidden = !auth.getEmail();
   btn.disabled = busy;
   btn.dataset.tone = busy ? 'busy' : '';
-  btn.innerHTML = `${icon(busy ? 'cloudSync' : 'refresh')}<span>${escapeHtml(t(refreshing ? 'src.refreshing' : 'src.refresh'))}</span>`;
+  btn.innerHTML = `${svgIcon(busy ? 'cloud-sync' : 'refresh')}<span>${esc(t(refreshing ? 'src.refreshing' : 'src.refresh'))}</span>`;
 }
 
 // 手動重新整理：兩個來源都重讀；失敗時畫面保留上次成功的資料，並說清楚
@@ -371,7 +348,8 @@ async function refreshSources() {
   refreshing = false;
   renderSources();
   const failed = isFailed(syncState()) || health.summary().error;
-  toast(t(failed ? 'src.refreshFailed' : 'src.refreshed'), failed ? 6000 : 3000);
+  if (failed) toast(t('src.refreshFailed'), 'error', { timeout: 6000 });
+  else toast(t('src.refreshed'), 'info');
 }
 
 // 沒有紀錄時要說哪一句：一筆都沒有 → 說明原因（讀取中／讀不到／只知道本機沒有／真的 0 筆）；
@@ -405,7 +383,7 @@ let lastStartedId = null;
 function quickStart() {
   const recent = tappedRecently('start', 2 * 60 * 1000) && store.getRecords().find((r) => r.id === lastStartedId && isOngoing(r));
   if (recent) {
-    toast(t('log.alreadyStarted'));
+    toast(t('log.alreadyStarted'), 'info');
     return quickFlow.open(recent.id, 'start');
   }
   const record = emptyRecord();
@@ -430,12 +408,9 @@ function endRecord(id, { unknown = false } = {}) {
   buzz();
   save({ ...r, ...(unknown ? { end: '', end_unknown: '1' } : { end: nowLocal() }) }, false, { quiet: true });
   // 只還原結束時間，剛剛補的藥效留著
-  const offerUndo = (msg) => toast(msg, 6000, {
-    label: t('undo.undo'),
-    run: () => {
-      const cur = store.getRecords().find((x) => x.id === id);
-      if (cur) save({ ...cur, end: '', end_unknown: '' }, false, { quiet: true });
-    },
+  const offerUndo = (msg) => toastUndo(msg, () => {
+    const cur = store.getRecords().find((x) => x.id === id);
+    if (cur) save({ ...cur, end: '', end_unknown: '' }, false, { quiet: true });
   });
   // 有吃藥但還沒填效果：結束當下最記得，問一題就好；問完（或直接關掉）再提供「復原」（避免誤觸）
   if (r.meds?.length && !r.med_effect) {
@@ -451,12 +426,11 @@ function endRecord(id, { unknown = false } = {}) {
 function takeMed(id, code) {
   const r = store.getRecords().find((x) => x.id === id);
   if (!r) return;
-  if (tappedRecently(`med:${id}:${code}`, 5000)) return toast(t('log.medDuplicate'));
+  if (tappedRecently(`med:${id}:${code}`, 5000)) return toast(t('log.medDuplicate'), 'info');
   buzz(20);
   const med = newDose(code, { intensity: r.intensity, at: nowLocal() });
   save({ ...r, meds: [...(r.meds ?? []), med] }, false, { quiet: true });
-  toast(t('log.medTaken', { m: medLabel(t, med), t: clockLabel(new Date(med.at)) }), 6000,
-    { label: t('undo.undo'), run: () => save({ ...r }, false, { quiet: true }) });
+  toastUndo(t('log.medTaken', { m: medLabel(t, med), t: clockLabel(new Date(med.at)) }), () => save({ ...r }, false, { quiet: true }));
 }
 
 // ---------- 表單 ----------
@@ -465,7 +439,7 @@ function buildFormOptions() {
   const form = $('#record-form');
   // 選項少的欄位一律用膠囊按鈕：單選用 radio（再點一次可取消，見 bindEvents），複選用 checkbox
   const chips = (container, field, codes, type = 'checkbox') => {
-    container.innerHTML = codes.map((c) => `<label class="chip"><input type="${type}" name="${field}" value="${c}"><span>${escapeHtml(t(`opt.${field}.${c}`))}</span></label>`).join('');
+    container.innerHTML = codes.map((c) => `<label class="chip"><input type="${type}" name="${field}" value="${c}"><span>${esc(t(`opt.${field}.${c}`))}</span></label>`).join('');
   };
   chips($('#type-options'), 'type', OPTIONS.type, 'radio');
   chips($('#effect-options'), 'med_effect', OPTIONS.med_effect, 'radio');
@@ -513,7 +487,7 @@ function openForm(record, preset = {}, { focus = '' } = {}) {
   }
   updateAuraWarning();
   const w = weatherSummary(r);
-  $('#form-weather').innerHTML = w ? `<strong>${escapeHtml(t('weather.title'))}</strong> ${escapeHtml(w)}` : '';
+  $('#form-weather').innerHTML = w ? `<strong>${esc(t('weather.title'))}</strong> ${esc(w)}` : '';
   $('#form-weather').hidden = !w;
   renderFormSleep();
   $('#btn-delete').hidden = !record;
@@ -529,7 +503,7 @@ function renderFormSleep() {
   if (!sleep) return;
   const [from, to] = [addDays(sleep.date, -1), sleep.date].map((d) => dateLabel(new Date(`${d}T00:00`)));
   const text = sleep.day ? health.sleepText(t, sleep.day) : t('health.sleepMissing');
-  $('#form-health').innerHTML = `<strong>${escapeHtml(t('health.sleepBefore', { from, to }))}</strong> ${escapeHtml(text)}`;
+  $('#form-health').innerHTML = `<strong>${esc(t('health.sleepBefore', { from, to }))}</strong> ${esc(text)}`;
 }
 
 // 勾「忘了什麼時候結束」：結束時間停用（值先留著，取消勾選就回來），存檔時以勾選為準
@@ -623,7 +597,7 @@ async function confirmClear() {
   store.clearRecords();
   if (linked) sync.syncNow();
   calSelected = null;
-  toast(t('clear.done'));
+  toast(t('clear.done'), 'info');
 }
 
 // ---------- 匯出 ----------
@@ -632,16 +606,8 @@ async function exportRecords() {
   importer ??= await import('./importer.js');
   const records = store.getRecords();
   const data = importer.buildExport(records);
-  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = `headache-log-${localDate(new Date())}.json`;
-  document.body.append(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-  toast(t('export.done', { n: records.length }));
+  downloadFile(`headache-log-${localDate(new Date())}.json`, JSON.stringify(data, null, 2));
+  toast(t('export.done', { n: records.length }), 'info');
 }
 
 // ---------- 匯入 ----------
@@ -662,11 +628,7 @@ async function openImport() {
   openDialog($('#import-dialog'));
 }
 
-function copyPrompt() {
-  navigator.clipboard.writeText(importPrompt)
-    .then(() => toast(t('import.copied')))
-    .catch((e) => console.warn('clipboard', e));
-}
+const copyPrompt = () => copyText(importPrompt, t('import.copied'));
 
 // 貼上後即時解析與預覽，不需要另外按「預覽」
 function previewImport() {
@@ -685,31 +647,31 @@ function previewImport() {
   try {
     result = importer.parseImport(text, store.getRecords());
   } catch {
-    box.innerHTML = `<p class="error">${escapeHtml(t('import.noJson'))}</p>`;
+    box.innerHTML = `<p class="error">${esc(t('import.noJson'))}</p>`;
     return;
   }
   pendingImport = result.records;
   pendingSuspects = result.suspects;
   const n = pendingImport.length;
-  const line = (r) => escapeHtml([formatDateTime(r.start), recordSummary(r), Number.isFinite(r.intensity) ? `${r.intensity}/10` : '', r.notes].filter(Boolean).join(' · '));
+  const line = (r) => esc([formatDateTime(r.start), recordSummary(r), Number.isFinite(r.intensity) ? `${r.intensity}/10` : '', r.notes].filter(Boolean).join(' · '));
   const shown = pendingImport.slice(0, 20).map((r) => `<li>${line(r)}</li>`).join('');
   // 待確認：兩邊並排，預設不匯入
   const suspects = pendingSuspects.map((s, i) => `
     <li class="suspect warning">
-      <label class="switch-row"><input type="checkbox" data-suspect="${i}"><span>${escapeHtml(t('import.suspectInclude'))}</span></label>
+      <label class="switch-row"><input type="checkbox" data-suspect="${i}"><span>${esc(t('import.suspectInclude'))}</span></label>
       <div class="suspect-pair">
-        <div><span class="suspect-tag">${escapeHtml(t('import.suspectNew'))}</span>${line(s.record)}</div>
-        <div><span class="suspect-tag">${escapeHtml(t('import.suspectOld'))}</span>${line(s.match)}</div>
+        <div><span class="suspect-tag">${esc(t('import.suspectNew'))}</span>${line(s.record)}</div>
+        <div><span class="suspect-tag">${esc(t('import.suspectOld'))}</span>${line(s.match)}</div>
       </div>
     </li>`).join('');
   box.innerHTML = `
-    <p class="ok">${icon('check')} ${escapeHtml(t('import.ready', { n }))}</p>
-    ${result.duplicates ? `<p class="muted small">${escapeHtml(t('import.duplicates', { n: result.duplicates }))}</p>` : ''}
-    ${result.errors.length ? `<p class="error small">${icon('alert')} ${escapeHtml(t('import.errors', { n: result.errors.length }))}</p>` : ''}
-    ${n ? `<ul>${shown}${n > 20 ? `<li class="muted">${escapeHtml(t('import.more', { n: n - 20 }))}</li>` : ''}</ul>` : ''}
+    <p class="ok">${svgIcon('check')} ${esc(t('import.ready', { n }))}</p>
+    ${result.duplicates ? `<p class="muted small">${esc(t('import.duplicates', { n: result.duplicates }))}</p>` : ''}
+    ${result.errors.length ? `<p class="error small">${svgIcon('alert')} ${esc(t('import.errors', { n: result.errors.length }))}</p>` : ''}
+    ${n ? `<ul>${shown}${n > 20 ? `<li class="muted">${esc(t('import.more', { n: n - 20 }))}</li>` : ''}</ul>` : ''}
     ${pendingSuspects.length ? `
-      <h3 class="form-section">${icon('alert')} ${escapeHtml(t('import.suspectTitle', { n: pendingSuspects.length }))}</h3>
-      <p class="muted small">${escapeHtml(t('import.suspectHelp'))}</p>
+      <h3 class="form-section">${svgIcon('alert')} ${esc(t('import.suspectTitle', { n: pendingSuspects.length }))}</h3>
+      <p class="muted small">${esc(t('import.suspectHelp'))}</p>
       <ul class="suspects">${suspects}</ul>` : ''}`;
   updateImportButton();
 }
@@ -737,7 +699,7 @@ function confirmImport() {
   pendingImport = [];
   pendingSuspects = [];
   $('#import-dialog').close();
-  toast(t('import.done', { n: list.length }));
+  toast(t('import.done', { n: list.length }), 'info');
   showView('list');
 }
 
@@ -769,12 +731,12 @@ function renderSync() {
   const reconnect = sheetSt.state === 'reconnect';
   const [kind, text] = {
     reconnect: ['', ''],
-    loading: ['cloudSync', t('sync.syncing')],
-    offline: ['cloudOff', t('sync.offline')],
-    error: ['cloudOff', t('sync.failed')],
-  }[sheetSt.state] ?? (pending ? [hasToken ? 'cloudUp' : 'cloudOff', t('sync.pending', { n: pending })]
-    : hasToken ? ['cloudCheck', t('sync.synced')] : ['', '']);
-  status.innerHTML = kind ? `${icon(kind)}${pending ? `<span class="sync-count">${pending}</span>` : ''}<span class="sync-text">${escapeHtml(text)}</span>` : '';
+    loading: ['cloud-sync', t('sync.syncing')],
+    offline: ['cloud-off', t('sync.offline')],
+    error: ['cloud-off', t('sync.failed')],
+  }[sheetSt.state] ?? (pending ? [hasToken ? 'cloud-up' : 'cloud-off', t('sync.pending', { n: pending })]
+    : hasToken ? ['cloud-check', t('sync.synced')] : ['', '']);
+  status.innerHTML = kind ? `${svgIcon(kind)}${pending ? `<span class="sync-count">${pending}</span>` : ''}<span class="sync-text">${esc(text)}</span>` : '';
   status.title = text;
   status.setAttribute('aria-label', text);
   status.dataset.kind = kind;
@@ -787,13 +749,13 @@ function renderSync() {
     // 跟同步狀態同一套樣式：手機只有圖示（＋未同步筆數），桌機另外顯示文字
     const label = t('auth.reconnect');
     const full = pending ? `${label} · ${t('sync.pending', { n: pending })}` : label;
-    signinBtn.innerHTML = `${icon('cloudOff')}${pending ? `<span class="sync-count">${pending}</span>` : ''}<span class="sync-text">${escapeHtml(full)}</span>`;
+    signinBtn.innerHTML = `${svgIcon('cloud-off')}${pending ? `<span class="sync-count">${pending}</span>` : ''}<span class="sync-text">${esc(full)}</span>`;
     signinBtn.title = full;
     signinBtn.setAttribute('aria-label', full);
   } else {
     // 窄螢幕顯示短版文字（由 CSS 切換）
     const full = t('auth.signIn');
-    signinBtn.innerHTML = `<span class="label-full">${escapeHtml(full)}</span><span class="label-short">${escapeHtml(t('auth.signInShort'))}</span>`;
+    signinBtn.innerHTML = `<span class="label-full">${esc(full)}</span><span class="label-short">${esc(t('auth.signInShort'))}</span>`;
     signinBtn.title = full;
     signinBtn.removeAttribute('aria-label');
   }
@@ -827,7 +789,7 @@ const updateUI = {
 };
 
 function drawUpdateBanner(banner) {
-  banner.innerHTML = `<span>${escapeHtml(t('update.available'))}</span><button type="button" class="btn btn-primary btn-sm" id="btn-update-reload">${escapeHtml(t('update.reload'))}</button>`;
+  banner.innerHTML = `<span>${esc(t('update.available'))}</span><button type="button" class="btn btn-primary btn-sm" id="btn-update-reload">${esc(t('update.reload'))}</button>`;
   banner.querySelector('#btn-update-reload').addEventListener('click', (e) => { e.target.disabled = true; updateNow(updateUI); });
   banner.hidden = false;
 }
@@ -840,17 +802,17 @@ function renderOngoing() {
     const hours = Math.floor((Date.now() - new Date(r.start)) / 3600000);
     const stale = hours >= STALE_HOURS;
     return `
-    <div class="card ongoing${stale ? ' stale' : ''}" data-id="${escapeHtml(r.id)}">
-      <div><strong>${t('log.ongoing')}</strong> · ${escapeHtml(t('log.startedAt', { t: formatDateTime(r.start) }))}</div>
-      ${stale ? `<p class="warning small ongoing-note">${icon('alert')}${escapeHtml(t('log.stale', { h: hours }))}</p>` : ''}
-      <p class="label">${escapeHtml(t('log.peak'))}</p>
-      <div class="intensity-pick" role="group" aria-label="${escapeHtml(t('form.intensity'))}">
+    <div class="card ongoing${stale ? ' stale' : ''}" data-id="${esc(r.id)}">
+      <div><strong>${t('log.ongoing')}</strong> · ${esc(t('log.startedAt', { t: formatDateTime(r.start) }))}</div>
+      ${stale ? `<p class="warning small ongoing-note">${svgIcon('alert')}${esc(t('log.stale', { h: hours }))}</p>` : ''}
+      <p class="label">${esc(t('log.peak'))}</p>
+      <div class="intensity-pick" role="group" aria-label="${esc(t('form.intensity'))}">
         ${intensityButtons(r.intensity)}
       </div>
-      <p class="label">${escapeHtml(t('log.tookMed'))}</p>
-      ${r.meds?.length ? `<p class="ongoing-meds small">${icon('pill')}<span>${escapeHtml(formatList(r.meds.map((m) => medText(m, r.start))))}</span></p>` : ''}
+      <p class="label">${esc(t('log.tookMed'))}</p>
+      ${r.meds?.length ? `<p class="ongoing-meds small">${svgIcon('pill')}<span>${esc(formatList(r.meds.map((m) => medText(m, r.start))))}</span></p>` : ''}
       <div class="chips">
-        ${quickMeds.map((c) => `<button type="button" class="chip-btn" data-action="med" data-value="${c}">＋ ${escapeHtml(t(`med.${c}`))}</button>`).join('')}
+        ${quickMeds.map((c) => `<button type="button" class="chip-btn" data-action="med" data-value="${c}">＋ ${esc(t(`med.${c}`))}</button>`).join('')}
       </div>
       <div class="actions">
         ${stale
@@ -928,21 +890,21 @@ function renderListFilters(all) {
   const flagIcon = { aura: 'aura', meds: 'pill', severe: 'alert', incomplete: 'edit' };
   $('#list-filters').innerHTML = `
     <div class="chips">
-      ${chip('data-list-type=""', !listFilter.type, escapeHtml(t('st.allTypes')), all.length)}
+      ${chip('data-list-type=""', !listFilter.type, esc(t('st.allTypes')), all.length)}
       ${OPTIONS.type.map((c) => {
         const n = count((r) => (r.type || 'unknown') === c);
-        return chip(`data-list-type="${c}"`, listFilter.type === c, escapeHtml(t(`opt.type.${c}`)), n, !n && listFilter.type !== c);
+        return chip(`data-list-type="${c}"`, listFilter.type === c, esc(t(`opt.type.${c}`)), n, !n && listFilter.type !== c);
       }).join('')}
     </div>
     <div class="chips">
       ${Object.entries(LIST_FLAGS).map(([k, pred]) => {
         const on = listFilter.flags.includes(k);
         const n = count(pred);
-        return chip(`data-list-flag="${k}"`, on, `${icon(flagIcon[k])}${escapeHtml(t(`list.flag.${k}`))}`, n, !n && !on);
+        return chip(`data-list-flag="${k}"`, on, `${svgIcon(flagIcon[k])}${esc(t(`list.flag.${k}`))}`, n, !n && !on);
       }).join('')}
     </div>
-    <label class="list-sort"><span>${escapeHtml(t('list.sort'))}</span>
-      <select id="list-sort" data-keep-select>${Object.keys(LIST_SORTS).map((k) => `<option value="${k}" ${listFilter.sort === k ? 'selected' : ''}>${escapeHtml(t(`list.sort.${k}`))}</option>`).join('')}</select>
+    <label class="list-sort"><span>${esc(t('list.sort'))}</span>
+      <select id="list-sort" data-keep-select>${optionsOf(Object.keys(LIST_SORTS).map((k) => [k, t(`list.sort.${k}`)]), listFilter.sort)}</select>
     </label>`;
   $('#list-filters').hidden = !all.length;
 }
@@ -952,12 +914,12 @@ function renderList() {
   renderListFilters(all);
   const box = $('#record-list');
   if (!all.length) {
-    box.innerHTML = `<p class="muted empty-state">${escapeHtml(emptyText('list.empty'))}</p>`;
+    box.innerHTML = `<p class="muted empty-state">${esc(emptyText('list.empty'))}</p>`;
     return;
   }
   const list = listRecords(all, listFilter);
   if (!list.length) {
-    box.innerHTML = `<p class="muted empty-state">${escapeHtml(t('list.noMatch'))}</p>`;
+    box.innerHTML = `<p class="muted empty-state">${esc(t('list.noMatch'))}</p>`;
     return;
   }
   const showType = hasMultipleTypes(all);
@@ -965,14 +927,14 @@ function renderList() {
   const monthFmt = new Intl.DateTimeFormat(getLang(), { year: 'numeric', month: 'long' });
   const shown = list.slice(0, listLimit);
   const rest = list.length - shown.length;
-  const more = rest > 0 ? `<button type="button" class="btn btn-outline wide list-more" data-more>${escapeHtml(t('list.more', { n: rest }))}</button>` : '';
-  const count = `<p class="muted small list-count">${escapeHtml(t('list.count', { n: list.length, total: all.length }))}</p>`;
+  const more = rest > 0 ? `<button type="button" class="btn btn-outline wide list-more" data-more>${esc(t('list.more', { n: rest }))}</button>` : '';
+  const count = `<p class="muted small list-count">${esc(t('list.count', { n: list.length, total: all.length }))}</p>`;
   let lastMonth = '';
   const monthHeader = (r) => {
     const ym = r.start.slice(0, 7);
     if (!byDate || ym === lastMonth) return '';
     lastMonth = ym;
-    return `<li class="list-month">${escapeHtml(monthFmt.format(new Date(`${ym}-01T00:00`)))}</li>`;
+    return `<li class="list-month">${esc(monthFmt.format(new Date(`${ym}-01T00:00`)))}</li>`;
   };
   const items = shown.map((r) => monthHeader(r) + recordItemHtml(r, { showType })).join('');
   box.innerHTML = `${count}<ul class="record-list">${items}</ul>${more}`;
@@ -990,7 +952,7 @@ function recordItemHtml(r, { showType = false } = {}) {
   const dur = durText(r);
   const level = Number.isFinite(r.intensity) ? Math.min(10, Math.max(0, r.intensity)) : null;
   const drop = Number.isFinite(r.pressure_change_24h) && r.pressure_change_24h <= PRESSURE_DROP;
-  const tag = (cls, text, ic) => `<span class="tag ${cls}">${ic ? icon(ic) : ''}${escapeHtml(text)}</span>`;
+  const tag = (cls, text, ic) => `<span class="tag ${cls}">${ic ? svgIcon(ic) : ''}${esc(text)}</span>`;
   const tags = [
     isOngoing(r) && tag('', t('list.ongoing')),
     r.aura?.length && tag('aura', t('list.auraBadge'), 'aura'),
@@ -1000,13 +962,13 @@ function recordItemHtml(r, { showType = false } = {}) {
     showType && r.type && r.type !== 'unknown' && tag('tag-plain', t(`opt.type.${r.type}`)),
   ].filter(Boolean).join('');
   return `
-    <li class="record" data-id="${escapeHtml(r.id)}" tabindex="0">
-      <span class="intensity ${level == null ? 'none' : `i${level}`}" ${level == null ? `title="${escapeHtml(t('cal.legendUnknown'))}"` : ''}>${level ?? '–'}</span>
+    <li class="record" data-id="${esc(r.id)}" tabindex="0">
+      <span class="intensity ${level == null ? 'none' : `i${level}`}" ${level == null ? `title="${esc(t('cal.legendUnknown'))}"` : ''}>${level ?? '–'}</span>
       <div class="record-main">
         <div class="record-head">
-          <span class="record-date">${escapeHtml(dateLabel(d))}</span>
-          ${time ? `<span class="record-time">${escapeHtml(time)}</span>` : ''}
-          ${dur ? `<span class="record-dur">${escapeHtml(dur)}</span>` : ''}
+          <span class="record-date">${esc(dateLabel(d))}</span>
+          ${time ? `<span class="record-time">${esc(time)}</span>` : ''}
+          ${dur ? `<span class="record-dur">${esc(dur)}</span>` : ''}
         </div>
         ${tags ? `<div class="record-tags">${tags}</div>` : ''}
       </div>
@@ -1056,7 +1018,7 @@ function renderCalLabel() {
   }
   let input = $('#cal-month-input');
   if (!input) {
-    label.innerHTML = `<input type="month" id="cal-month-input" aria-label="${escapeHtml(t('cal.pickMonth'))}">`;
+    label.innerHTML = `<input type="month" id="cal-month-input" aria-label="${esc(t('cal.pickMonth'))}">`;
     input = $('#cal-month-input');
   }
   input.max = thisMonth();
@@ -1095,14 +1057,14 @@ function renderDayDetail() {
     : t('cal.monthEntries', { n: items.length });
   panel.innerHTML = `
     <div class="cal-detail-head">
-      <h4>${escapeHtml(title)}</h4>
-      ${calSelected ? `<button type="button" class="link-btn" data-clear-day>${escapeHtml(t('cal.showMonth'))}</button>` : ''}
+      <h4>${esc(title)}</h4>
+      ${calSelected ? `<button type="button" class="link-btn" data-clear-day>${esc(t('cal.showMonth'))}</button>` : ''}
     </div>
     ${items.length
       ? `<ul class="record-list">${items.map((r) => recordItemHtml(r, { showType })).join('')}</ul>`
-      : `<p class="muted small">${escapeHtml(emptyText(calSelected ? 'cal.noEntries' : 'cal.noEntriesMonth'))}</p>`}
+      : `<p class="muted small">${esc(emptyText(calSelected ? 'cal.noEntries' : 'cal.noEntriesMonth'))}</p>`}
     ${calSelected ? healthDayHtml(calSelected) : ''}
-    ${calSelected ? `<button type="button" class="btn btn-outline btn-sm" data-add-day="${calSelected}">＋ ${escapeHtml(t('cal.addForDay'))}</button>` : ''}`;
+    ${calSelected ? `<button type="button" class="btn btn-outline btn-sm" data-add-day="${calSelected}">＋ ${esc(t('cal.addForDay'))}</button>` : ''}`;
 }
 
 // 點日期：年檢視往下鑽到該月；月檢視只更新選取與明細（不重繪整個月曆）
@@ -1199,9 +1161,9 @@ function renderHomeSummary() {
   const moh = m.mohWarnings.length > 0;
   const card = (go, label, value, note = '', { tone = '', flag = '' } = {}) => `
     <button type="button" class="tile summary-card" data-go="${go}" ${flag ? `data-flag="${flag}"` : ''} ${tone ? `data-tone="${tone}"` : ''}>
-      <span class="tile-label">${escapeHtml(label)}</span>
-      <span class="tile-value">${escapeHtml(value)}</span>
-      ${note ? `<span class="summary-note">${tone ? icon('alert') : ''}${escapeHtml(note)}</span>` : ''}
+      <span class="tile-label">${esc(label)}</span>
+      <span class="tile-value">${esc(value)}</span>
+      ${note ? `<span class="summary-note">${tone ? svgIcon('alert') : ''}${esc(note)}</span>` : ''}
     </button>`;
   const sinceValue = records.some(isOngoing) ? t('list.ongoing') : since <= 0 ? t('home.todayShort') : t('home.days', { n: since });
   el.innerHTML = [
@@ -1232,23 +1194,23 @@ function renderOnboarding() {
   if (el.hidden) return false;
   const next = steps.find((st) => !st.done)?.key;
   const action = {
-    backup: `<button type="button" class="btn btn-primary btn-sm" data-onboard="signin" ${authReady() ? '' : 'disabled'}>${escapeHtml(t('auth.signIn'))}</button>`,
-    weather: `<button type="button" class="btn btn-primary btn-sm" data-onboard="weather">${escapeHtml(t('weather.enable'))}</button>
-      <button type="button" class="btn btn-outline btn-sm" data-onboard="noweather">${escapeHtml(t('weather.dismiss'))}</button>`,
+    backup: `<button type="button" class="btn btn-primary btn-sm" data-onboard="signin" ${authReady() ? '' : 'disabled'}>${esc(t('auth.signIn'))}</button>`,
+    weather: `<button type="button" class="btn btn-primary btn-sm" data-onboard="weather">${esc(t('weather.enable'))}</button>
+      <button type="button" class="btn btn-outline btn-sm" data-onboard="noweather">${esc(t('weather.dismiss'))}</button>`,
   };
   el.innerHTML = `
-    <h2 class="card-title" id="onboard-title">${escapeHtml(t('onboard.title'))}</h2>
+    <h2 class="card-title" id="onboard-title">${esc(t('onboard.title'))}</h2>
     <ol class="onboard-steps">${steps.map((st, i) => `
       <li class="onboard-step" data-done="${st.done}" ${st.key === next ? 'aria-current="step"' : ''}>
-        <span class="onboard-mark">${st.done ? icon('check') : i + 1}</span>
+        <span class="onboard-mark">${st.done ? svgIcon('check') : i + 1}</span>
         <div>
-          <p class="onboard-name">${escapeHtml(t(`onboard.${st.key}`))}${st.done ? `<span class="visually-hidden">${escapeHtml(t('onboard.doneSr'))}</span>` : ''}</p>
-          ${st.done ? '' : `<p class="muted small">${escapeHtml(t(`onboard.${st.key}Help`))}</p>`}
+          <p class="onboard-name">${esc(t(`onboard.${st.key}`))}${st.done ? `<span class="visually-hidden">${esc(t('onboard.doneSr'))}</span>` : ''}</p>
+          ${st.done ? '' : `<p class="muted small">${esc(t(`onboard.${st.key}Help`))}</p>`}
           ${st.key === next && action[st.key] ? `<div class="actions">${action[st.key]}</div>` : ''}
         </div>
       </li>`).join('')}
     </ol>
-    <button type="button" class="link-btn small" data-onboard="skip">${escapeHtml(t('onboard.skip'))}</button>`;
+    <button type="button" class="link-btn small" data-onboard="skip">${esc(t('onboard.skip'))}</button>`;
   return true;
 }
 
@@ -1279,14 +1241,14 @@ const aiState = (() => {
 
 async function openAiDialog() {
   ai ??= await import('./aianalysis.js');
-  const chip = (field, value, labelText) => `<label class="chip"><input type="radio" name="${field}" value="${value}"><span>${escapeHtml(labelText)}</span></label>`;
+  const chip = (field, value, labelText) => `<label class="chip"><input type="radio" name="${field}" value="${value}"><span>${esc(labelText)}</span></label>`;
   $('#ai-presets').innerHTML = ai.AI_PRESETS.map((p) => chip('ai-preset', p, t(`ai.p_${p}`))).join('');
   $('#ai-counts').innerHTML = ai.AI_COUNTS.map((n) => chip('ai-count', n, t('ai.countN', { n }))).join('');
   $(`#ai-presets input[value="${aiState.preset}"]`).checked = true;
   $(`#ai-counts input[value="${aiState.count}"]`).checked = true;
   $('#ai-notes').checked = aiState.notes;
   updateAiPrompt();
-  openDialog($('#ai-dialog'));
+  openDialog($('#ai-dialog'), { dirty: () => false }); // 只是選要問什麼，沒有東西要存：關掉不用問
 }
 
 function updateAiPrompt() {
@@ -1306,7 +1268,7 @@ function updateAiPrompt() {
 
 // 開啟 AI 前一律先複製（內容太長、網址放不下時，使用者貼上即可）
 function copyAiPrompt() {
-  navigator.clipboard?.writeText(aiPrompt).then(() => toast(t('ai.copied'))).catch(() => {});
+  navigator.clipboard?.writeText(aiPrompt).then(() => toast(t('ai.copied'), 'info')).catch(() => {});
 }
 
 // ---------- 字體大小、下載 App（共用的卡片） ----------
@@ -1315,7 +1277,6 @@ function copyAiPrompt() {
 function renderDeviceCards() {
   const box = $('#device-cards');
   box.innerHTML = fontSizeCard() + installCard();
-  applySharedIcons(box); // 共用卡片的圖示（#i-* sprite）；網站自己的圖示是 icons.js 的 applyIcons
   initSegmented(box);
 }
 
@@ -1328,9 +1289,9 @@ async function shareSite() {
   try {
     if (navigator.share) return await navigator.share(data);
     await navigator.clipboard.writeText(url);
-    toast(t('share.copied'));
+    toast(t('share.copied'), 'info');
   } catch (e) {
-    if (e?.name !== 'AbortError') toast(t('share.failed')); // 使用者關掉分享面板不算失敗
+    if (e?.name !== 'AbortError') toast(t('share.failed'), 'error', { timeout: 8000 }); // 使用者關掉分享面板不算失敗
   }
 }
 
@@ -1499,8 +1460,11 @@ function bindEvents() {
     if (input) delete input.dataset.wasChecked;
   });
 
-  // 對話框標題列的 ✕
-  document.addEventListener('click', (e) => e.target.closest('[data-close-dialog]')?.closest('dialog')?.close());
+  // 對話框標題列的 ✕、取消：填了東西先問（ui.js 的 dismissDialog）
+  document.addEventListener('click', (e) => {
+    const d = e.target.closest('[data-close-dialog]')?.closest('dialog');
+    if (d) dismissDialog(d);
+  });
   $('#btn-delete').addEventListener('click', deleteEditing);
 
   statsView = createStatsView($('#view-stats'), { t, getLang, getRecords: store.getRecords, onAiAnalysis: openAiDialog, emptyText });
@@ -1518,8 +1482,8 @@ function bindEvents() {
     medText,
     now: nowLocal,
     notify: (msg) => (needsBackup()
-      ? toast(msg, 8000, { label: t('backup.short'), icon: 'cloudUp', run: signIn })
-      : toast(msg, 5000)),
+      ? toast(msg, 'info', { action: { label: t('backup.short'), run: signIn }, timeout: 8000 })
+      : toast(msg, 'info', { timeout: 5000 })),
     discard: (id) => {
       const r = store.getRecords().find((x) => x.id === id);
       if (r) deleteWithUndo(r);
@@ -1567,13 +1531,8 @@ function bindEvents() {
   $('#btn-clear').addEventListener('click', openClearDialog);
   $('#btn-backup').addEventListener('click', signIn);
   onInstallChange(renderDeviceCards);
-  // 共用卡片、共用視窗的按鈕（data-action）；點視窗外面（暗色區域）關閉
-  document.addEventListener('click', (e) => {
-    const el = e.target.closest('[data-action="install"], [data-action="close-modal"]');
-    if (el?.dataset.action === 'install') install();
-    else if (el) closeModal();
-    if (e.target.matches('dialog.modal-overlay[open]')) e.target.close();
-  });
+  // 共用卡片的「安裝」按鈕（#modal 的 ✕／取消、點外面 ui.js 已經處理）
+  document.addEventListener('click', (e) => { if (e.target.closest('[data-action="install"]')) install(); });
   $('#btn-try-demo').addEventListener('click', enterDemo);
   $('#btn-demo-exit').addEventListener('click', exitDemo);
   $('#btn-demo').addEventListener('click', () => (store.isDemo() ? exitDemo() : enterDemo()));
@@ -1620,15 +1579,15 @@ async function init() {
   sync.onStatus(() => renderSync());
   sync.onRemoteChange(() => { render(); fillWeather(); });
   sync.addSyncStep(async ({ sheet, token }) => { await syncHealth(sheet, token); return false; });
-  db.onConflict((table, conflicts) => { if (table === 'records') toast(t('sync.conflicts', { n: conflicts.length }), 6000); });
-  db.onSaveError((e) => { if (e) saveFailed(e); });
+  db.onConflict((table, conflicts) => { if (table === 'records') toast(t('sync.conflicts', { n: conflicts.length }), 'info', { timeout: 6000 }); });
+  initDataToasts({ db, sync }); // 這台存不進去、同步時修好試算表的提示
   // 換了 Google 帳號、這台還有前一個帳號的紀錄：問過才清掉（不會傳進新帳號的試算表）
   // 用共用的確認視窗（文字是共用檔的 sync.switchConfirm*，跟著目前的語言）；按 ✕、取消、點外面都算不換
   sync.onAccountChange(({ from, to, pending }) => new Promise((resolve) => {
     let ok = false;
     confirmModal({
       title: t('account.switchTitle'),
-      body: `<p>${esc(tr(pending > 0 ? 'sync.switchConfirmPending' : 'sync.switchConfirm', { from, to, n: pending }))}</p>`,
+      body: `<p>${esc(sync.accountChangeText({ from, to, pending }))}</p>`,
       label: t('account.switchButton'),
       run: () => { ok = true; health.clearDays(); },
     });

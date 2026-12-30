@@ -54,6 +54,9 @@
   --yellow: #e3b341;
   --yellow-bg: rgba(227, 179, 65, 0.1);
   --yellow-ink: var(--yellow); /* 黃色的字（淺色主題的黃太淡，網站在 site.css 換成深一點的） */
+  /* 正負、漲跌（.positive／.negative）：要紅漲綠跌的網站在 site.css 對調（finance-watcher） */
+  --up: var(--green);
+  --down: var(--red);
 
   /* 卡片圓角 12、按鈕和輸入框 8 */
   --radius: 12px;
@@ -286,8 +289,6 @@ tr.row-skip td { opacity: 0.5; }
 .check-cell { display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
 .empty-state { text-align: center; color: var(--text-muted); padding: 2rem 1rem !important; }
 
-.positive { color: var(--green) !important; }
-.negative { color: var(--red) !important; }
 .text-muted { color: var(--text-muted); font-size: 0.85rem; }
 
 .tag {
@@ -852,7 +853,6 @@ details.guide > div { margin-top: 6px; line-height: 1.7; }
    <div class="stat-tiles"><div class="stat-tile"><span>名稱</span><b>123<small>筆</small></b><span class="stat-note">比上月</span></div></div>；可以點的用 <button class="stat-tile"> */
 .stat-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 4px 0 14px; }
 .stat-tiles.cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.stat-tiles.cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .stat-tile { background: var(--bg-input); border-radius: var(--radius-sm); padding: 10px 12px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .stat-tile > span { font-size: 0.8rem; color: var(--text-secondary); }
 .stat-tile b { font-size: 1.65rem; line-height: 1.2; color: var(--text-heading); font-variant-numeric: tabular-nums; }
@@ -897,10 +897,8 @@ button.stat-tile.active { border-color: var(--accent); background: var(--accent-
 .alert-row { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border-radius: var(--radius-sm); font-size: 0.85rem; background: var(--bg-input); }
 .alert-row + .alert-row { margin-top: 6px; }
 .alert-row.alert-warn { background: var(--yellow-bg); }
-.alert-row.alert-bad { background: var(--red-bg); }
 .alert-row > .i { margin-top: 2px; color: var(--text-secondary); }
 .alert-row.alert-warn > .i { color: var(--yellow); }
-.alert-row.alert-bad > .i { color: var(--red); }
 .alert-row > div { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .alert-row b { color: var(--text-heading); font-weight: 600; }
 .alert-row > div > span { color: var(--text-secondary); }
@@ -941,7 +939,7 @@ thead th[aria-sort="descending"]::after { content: ' ↓'; }
 /* 格子裡的第二行小字（代號、單位、日期；來源：finance-watcher） */
 .cell-sub { display: block; margin-top: 2px; font-size: 0.8em; color: var(--text-muted); }
 
-/* 「只看 X ✕」（ui.activeChip；來源：shopdesk、finance-watcher） */
+/* 膠囊上的 ✕（`<span class="filter-chip">名稱<button type="button" class="chip-x" aria-label="…">…</button></span>`；來源：shopdesk） */
 .filter-chip:has(.chip-x) { display: inline-flex; align-items: center; gap: 4px; padding-right: 0.3rem; }
 .chip-x { display: inline-grid; place-items: center; width: 20px; height: 20px; padding: 0; border: none; border-radius: 50%; background: transparent; color: inherit; cursor: pointer; }
 .chip-x svg { width: 12px; height: 12px; display: block; }
@@ -1013,7 +1011,13 @@ details.fold[open] > summary { margin-bottom: 8px; }
   .m-list tr.row-bad td { background: none; }
 }
 
+/* 正負、漲跌的顏色（顏色在 :root 的 --up／--down）。放在元件後面、class 寫兩次（權重 0,2,0）：
+   蓋得過 .form-hint、.stat-tile b 這類本身有顏色的字，不用 !important，網站只要改 token */
+.positive.positive { color: var(--up); }
+.negative.negative { color: var(--down); }
+
 /* 標題列右邊有一排選項（data-segmented）：手機上獨佔一行、平分寬度（來源：shopdesk） */
+
 @media (max-width: 599px) {
   .header-actions:has(.seg-select) { flex-basis: 100%; }
   .header-actions .seg-select { flex-basis: 100%; width: 100%; }

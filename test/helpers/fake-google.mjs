@@ -110,7 +110,9 @@ export function fakeGoogle({ email = 'tester@example.com' } = {}) {
     const [head, sub, rangePart] = parts;
     if (head.endsWith(':batchUpdate')) { // 分頁的增刪
       const f = fileOf(head.split(':')[0]);
+      const replies = [];
       for (const r of body.requests) {
+        replies.push(r.addSheet ? { addSheet: { properties: { index: 0, sheetType: 'GRID', ...r.addSheet.properties } } } : {}); // 跟真的一樣回新分頁的屬性
         if (r.addSheet) {
           const p = r.addSheet.properties;
           if (f.sheets.has(p.sheetId)) throw fail(400, `sheetId ${p.sheetId} already exists`);
@@ -123,7 +125,7 @@ export function fakeGoogle({ email = 'tester@example.com' } = {}) {
           f.sheets.get(d.sheetId).rows.splice(d.startIndex, d.endIndex - d.startIndex);
         }
       }
-      return {};
+      return { spreadsheetId: f.id, replies };
     }
     const f = fileOf(head);
     if (!sub) { // 讀分頁清單

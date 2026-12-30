@@ -230,6 +230,22 @@ test('復原（recordChanges）：放回原樣、重新變成待同步；資料�
   } finally { s.done(); }
 });
 
+test('復原：改了識別欄位（settings 的 key）的修改，復原時新 key 的那列要拿掉，不會留下兩列', async () => {
+  const s = await site(basic());
+  try {
+    const { db } = s;
+    db._reset({ settings: [{ id: 1, key: 'theme', value: 'dark' }] });
+    const undo = db.recordChanges(() => db.update('settings', 1, { key: 'theme2' }));
+    assert.deepEqual(db.all('settings').map((r) => r.key), ['theme2']);
+    db.takePending();
+    db.settlePending();
+    undo();
+    assert.deepEqual(db.all('settings').map((r) => [r.key, r.value]), [['theme', 'dark']]);
+    const p = db.takePending().settings; // 試算表上的也要改回來：新 key 刪掉、舊 key 傳上去
+    assert.deepEqual([[...p.up], [...p.del]], [['theme'], ['theme2']]);
+  } finally { s.done(); }
+});
+
 test('存不進去的表留著下次再試；存不進去、又存得進去時各通知一次', async () => {
   let full = true;
   const s = await site(basic(), {}, { full: (k) => full && k.endsWith('.t.items.v1') });

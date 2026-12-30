@@ -4,14 +4,8 @@
 // Google 才會開放給網站存取（要 setAppId，而且是同一個 Cloud 專案）。
 // Picker 是 iframe，不是彈窗，不用在點擊事件裡同步呼叫。來源：color-picker。
 
-import * as siteConfig from '../config.js';
+import { CLIENT_ID, PICKER_API_KEY, APP_NAME } from '../site.js';
 import { tr } from '../strings.js';
-// 換個名字再讀：config.js 沒寫的選用設定，esbuild 建置時才不會警告（import-is-undefined）；行為跟直接讀一樣
-const config = siteConfig;
-
-const CLIENT_ID = config.CLIENT_ID ?? '';
-const PICKER_API_KEY = config.PICKER_API_KEY ?? '';
-const APP_NAME = config.APP_NAME ?? config.APP_ID;
 
 const LOADER = 'https://apis.google.com/js/api.js';
 const CLOUD_PROJECT = CLIENT_ID.split('-')[0]; // Cloud 專案編號

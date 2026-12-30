@@ -2,8 +2,8 @@
 //
 // Local first: every change lands in localStorage immediately and is recorded
 // as pending. A sync reads every tab, overlays this device's pending edits
-// (last writer wins per row), writes back the tabs that differ, and adopts the
-// merged result locally. 有 SYNC_META_TAB 的話（好幾個人共用一份），寫之前發現有人在中間寫過就重讀、重合併；
+// (last writer wins per row), writes back the tabs that differ, and only after
+// that write succeeds adopts the merged result locally (db.planMerge → db.commitMerge). 有 SYNC_META_TAB 的話（好幾個人共用一份），寫之前發現有人在中間寫過就重讀、重合併；
 // 寫完再確認自己是最後寫的，下次讀的時候再檢查有沒有被同時寫的人蓋掉（db.reapplyWritten）。來源：color-picker。
 //
 // Which spreadsheet (config.js SHEET_MODE):
@@ -22,33 +22,28 @@ import { openSpreadsheet, openSpreadsheetById, newSpreadsheet, listSpreadsheets,
 import { pickSpreadsheet, pickerAvailable } from './picker.js';
 import * as db from '../db.js';
 import * as logs from '../logs.js';
-import * as siteConfig from '../config.js';
+import { SHEET_MODE, SYNC_OPT_IN as OPT_IN, STORAGE_PREFIX as PREFIX, safeStorage } from '../site.js';
 import { choiceEffect } from './sheet-choice.js';
 import { tr } from '../strings.js';
-// 換個名字再讀：config.js 沒寫的選用設定，esbuild 建置時才不會警告（import-is-undefined）；行為跟直接讀一樣
-const config = siteConfig;
 
-const SHEET_MODE = config.SHEET_MODE ?? 'own';
-const OPT_IN = !!config.SYNC_OPT_IN;
-const SHEET_ID_KEY = `${db.PREFIX}.sheetId`; // 這台的資料屬於哪一份（打不開時也留著：選回它不算換表、重新分享回來會自己接上）
-const LOST_KEY = `${db.PREFIX}.sheetLost`; // '1'：那份打不開，不要自己挑別份（舊版打不開時會清掉 sheetId，只剩這個）
+const SHEET_ID_KEY = `${PREFIX}.sheetId`; // 這台的資料屬於哪一份（打不開時也留著：選回它不算換表、重新分享回來會自己接上）
+const LOST_KEY = `${PREFIX}.sheetLost`; // '1'：那份打不開，不要自己挑別份（舊版打不開時會清掉 sheetId，只剩這個）
 // 這台的資料屬於哪個帳號。登出但資料留著時也記著：之後換別的帳號登入要先問，不會把資料傳進別人的表。來源：color-picker
-const OWNER_KEY = `${db.PREFIX}.dataOwner`;
-const LAST_SYNC_KEY = `${db.PREFIX}.lastSync`; // 上次成功同步的時間：重新整理後還看得到。來源：finance-watcher、headack
+const OWNER_KEY = `${PREFIX}.dataOwner`;
+const LAST_SYNC_KEY = `${PREFIX}.lastSync`; // 上次成功同步的時間：重新整理後還看得到。來源：finance-watcher、headack
 const AUTO_SYNC_DELAY_MS = 2000;
 const PERIODIC_SYNC_MS = 5 * 60 * 1000;
 const MAX_ATTEMPTS = 3; // SYNC_META_TAB：別人在中間寫過，最多重新合併幾次
 
 const store = {
   get: (k) => {
-    let v = null;
-    try { v = localStorage.getItem(k); } catch { return null; }
+    const v = safeStorage.get(k);
     // bpack、headack 舊版用 JSON 存（'"1AbC…"'、'null'）
     if (v === 'null') return null;
     if (v?.startsWith('"')) try { return JSON.parse(v); } catch { /* 照原樣 */ }
     return v;
   },
-  set: (k, v) => { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch { /* ignore */ } },
+  set: safeStorage.set,
 };
 
 let sheet = null;
@@ -94,13 +89,37 @@ function setStatus(status, error = null) {
   if (auth.hasValidToken()) expiryTimer = setTimeout(() => scheduleSync(0), auth.msUntilExpiry() + 1000);
 }
 
+/**
+ * 狀態的顯示文字（右上角、設定頁）：字是 strings.js 的 sync.st.*，網站可以用 config.js 的 t 換掉。
+ * 'idle'（記得帳號、還沒同步完第一次）預設跟 'local' 一樣顯示「本機」。
+ */
+export function statusText(status = state.status) {
+  switch (status) {
+    case 'local': return tr('sync.st.local');
+    case 'loading': return tr('sync.st.loading');
+    case 'signed-out': return tr('sync.st.signedOut');
+    case 'expired': return tr('sync.st.expired');
+    case 'syncing': return tr('sync.st.syncing');
+    case 'synced': return tr('sync.st.synced');
+    case 'pending': return tr('sync.st.pending');
+    case 'error': return tr('sync.st.error');
+    case 'choose': return tr('sync.st.choose');
+    case 'idle': return tr('sync.st.idle');
+    default: return tr('sync.st.local');
+  }
+}
+
+const STATUS_ICON = { synced: 'cloud-check', pending: 'cloud-up', syncing: 'cloud-sync' };
+/** 狀態的圖示名稱（ui.js 的共用圖示）：已同步、待同步、同步中各一個，其他都是 cloud-off */
+export const statusIcon = (status = state.status) => STATUS_ICON[status] ?? 'cloud-off';
+
 export function onStatus(fn) {
   listeners.add(fn);
   fn(state);
   return () => listeners.delete(fn);
 }
 
-/** 同步拉到別台裝置的修改（這台的資料變了）時呼叫（另外也會呼叫 window.appRefresh） */
+/** 同步拉到別台裝置的修改（這台的資料變了）時呼叫：畫面在這裡重畫（開著視窗、正在打字時先不要） */
 export function onRemoteChange(fn) {
   remoteListeners.add(fn);
   return () => remoteListeners.delete(fn);
@@ -164,12 +183,22 @@ function choiceOf(target) {
 const noAccess = (e) => e instanceof NotOurSheetError
   || (e instanceof ApiError && (e.status === 404 || (e.status === 403 && !rateLimited(e) && !scopeMissing(e))));
 
-async function ensureSheet(token) {
-  if (sheet) return sheet;
+// 打開中的那一次：同步和 withSheet（finance-watcher 的報價）同時進來時共用，'own' 第一次才不會建兩份
+let opening = null;
+function ensureSheet(token) {
+  if (sheet) return Promise.resolve(sheet);
+  return (opening ??= openSheet(token).finally(() => { opening = null; }));
+}
+
+async function openSheet(token) {
   if (!canChoose) {
     const { sheet: s, created } = await openSpreadsheet(token, { cachedId: store.get(SHEET_ID_KEY) });
     useOpened(s);
-    if (created) db.markAllPending(); // a brand-new sheet gets everything on this device
+    if (created) {
+      // 新建的表（例如舊的在 Drive 被刪了）：上次寫進舊表的紀錄、看過的版本跟它無關，不清的話每一列都會被當成「別台刪掉」丟掉
+      db.forgetWritten();
+      db.markAllPending(); // 這台的資料全部放進新表
+    }
     return s;
   }
   const { row, ownerId: id } = sheetState();
@@ -246,6 +275,14 @@ export const useSheet = (id, info) => switchTo((token) => openSpreadsheetById(to
 /** 建立新的空表 */
 export const createSheet = () => switchTo(newSpreadsheet, NEW);
 
+/**
+ * 等進行中的同步結束（沒有就馬上 resolve），不會丟錯。換版重新整理前用（js/update.js）：
+ * 同步寫到一半重新整理，「先寫上試算表、回來才清」的東西會再寫一次
+ */
+export async function idle() {
+  while (running) await running.catch(() => {});
+}
+
 /** Run a sync now (coalesces with one already running). Resolves true if data changed. */
 export function syncNow() {
   if (switching) return Promise.resolve(false);
@@ -260,10 +297,7 @@ export function syncNow() {
     } finally {
       running = null;
     }
-    if (changed) {
-      globalThis.window?.appRefresh?.();
-      for (const fn of remoteListeners) fn();
-    }
+    if (changed) for (const fn of remoteListeners) fn();
     return changed;
   })();
   return running;
@@ -284,39 +318,36 @@ async function syncOnce() {
     for (const step of [...steps]) localChanged = (await step({ sheet: s, token })) || localChanged;
     localChanged = (await logs.flush((tab, rows) => s.appendRows(token, tab, rows))) || localChanged;
     taken = db.takePending();
-    let conflicts = [];
+    // 先只算（db.planMerge 不動這台的資料），試算表寫成功才套回這台：重讀重合併、或沒寫成時，這台的修改都還在、衝突每次都算得出來
+    let plans;
+    let dirty;
     for (let attempt = 1; ; attempt++) {
       const remote = await s.readAll(token);
       // 上次寫的被別台同時整頁覆寫蓋掉了：那些 key 加回這一輪，重新上傳（沒有 SYNC_META_TAB 不會發生）
       if (attempt === 1 && s.hasMeta) db.reapplyWritten(remote, s.rev, s.writeToken);
-      const writes = {};
-      const written = {};
-      const found = [];
-      conflicts = [];
-      for (const table of db.SYNCED_TABLES) {
-        const m = db.mergeTable(table, remote[table] || [], taken[table]);
-        if (m.remoteDirty) { writes[table] = m.toWrite; written[table] = m.written; }
-        localChanged ||= m.localChanged;
-        conflicts.push([table, m.conflicts]);
-        found.push(...m.issues);
-      }
+      plans = db.SYNCED_TABLES.map((table) => db.planMerge(table, remote[table] || [], taken[table]));
+      const found = plans.flatMap((p) => p.issues);
       if (found.length) { console.warn('sheet rows fixed', found); issues = found; }
-      if (!Object.keys(writes).length) { db.settlePending(); break; }
+      dirty = plans.filter((p) => p.remoteDirty);
+      if (!dirty.length) break;
       if (!(await s.changedSinceRead(token))) {
-        await s.writeTables(token, writes);
+        await s.writeTables(token, Object.fromEntries(dirty.map((p) => [p.table, p.toWrite])));
         // 別台幾乎同時寫入（兩邊都通過了上面的檢查）：後寫的整頁蓋掉先寫的。不是我們的就重讀、重合併、再寫
-        if (!(await s.changedSinceRead(token))) { db.settlePending(s.hasMeta ? written : {}, s.rev, s.writeToken); break; }
+        if (!(await s.changedSinceRead(token))) break;
       }
       if (attempt === MAX_ATTEMPTS) throw new Error(tr('sync.busy'));
     }
-    for (const [table, c] of conflicts) db.emitConflicts(table, c); // 寫完才通知：監聽者的修改排進下一輪
+    for (const p of plans) localChanged = db.commitMerge(p) || localChanged;
+    db.settlePending(s.hasMeta ? Object.fromEntries(dirty.map((p) => [p.table, p.written])) : {}, s.rev, s.writeToken);
+    // 套回這台之後才通知：監聽者的修改排進下一輪。這段時間資料被整個清掉或換掉（沒有套回去）就不通知
+    for (const p of plans) if (p.epoch === db.dataEpoch()) db.emitConflicts(p.table, p.conflicts);
     state.lastSync = new Date();
     store.set(LAST_SYNC_KEY, state.lastSync.toISOString());
     state.chooseReason = null;
     setStatus(db.hasPending() ? 'pending' : 'synced');
     return localChanged;
   } catch (e) {
-    if (taken) db.restorePending();
+    if (taken) db.restorePending(); // 合併結果還沒套回這台：修改放回待同步，下次重算
     if (e instanceof NeedsChoice) {
       state.chooseReason = e.reason;
       setStatus('choose');
@@ -349,19 +380,29 @@ function scheduleSync(delay = AUTO_SYNC_DELAY_MS) {
 const dataOwner = () => store.get(OWNER_KEY) || auth.getEmail();
 
 /**
- * 畫面提供：用另一個帳號登入、而這台還有前一個帳號的資料時，問使用者。
+ * 用另一個帳號登入、而這台還有前一個帳號的資料時，換成網站自己的問法（例如 headack 問完還要清別的東西）。
  * fn({ from, to, pending }) 回傳（或 resolve）true = 清掉這台的資料、換成新帳號；false = 取消這次登入。
- * 沒設定就疊一個 ui.js 的 confirmOver 問（字是 sync.switch*）；沒有畫面的環境一律取消：不會默默清掉資料
+ * 沒設定就用預設的：疊一個 ui.js 的 confirmOver，條列換了會怎樣（字是 sync.switch*）；沒有畫面的環境一律取消：不會默默清掉資料
  */
 export function onAccountChange(fn) {
   confirmAccountChange = fn;
 }
-/** 預設問法的內容（換帳號時問的那句話） */
+/** 換帳號時問的一句話版本（網站自己的問法只要一句話時用；預設的問法是條列，見 defaultConfirm） */
 export const accountChangeText = ({ from, to, pending }) => (pending > 0 ? tr('sync.switchConfirmPending', { from, to, n: pending }) : tr('sync.switchConfirm', { from, to })); // 0 筆不寫「還有 0 筆沒上傳」
-const defaultConfirm = async (change) => {
+const defaultConfirm = async ({ from, to, pending }) => {
   if (typeof document === 'undefined') return false;
   const { confirmOver } = await import('../ui.js');
-  return confirmOver({ title: tr('sync.switchTitle', change), body: accountChangeText(change), confirm: tr('sync.switchOk', change), danger: true });
+  return confirmOver({
+    title: tr('sync.switchTitle', { from, to }),
+    body: tr('sync.switchBody', { from, to }),
+    items: [
+      tr('sync.switchItemClear', { from, to }),
+      ...(pending > 0 ? [tr('sync.switchItemPending', { from, to, n: pending })] : []), // 0 筆不寫
+      tr('sync.switchItemCancel', { from, to }),
+    ],
+    confirm: tr('sync.switchOk', { from, to }),
+    danger: true,
+  });
 };
 
 /** 上次同步在試算表裡發現、已經處理的問題（沒有 id、重複的列），拿一次就清掉 */

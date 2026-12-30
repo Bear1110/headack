@@ -5,6 +5,7 @@ import { MEDS, MED_BY_CODE, MED_TIMINGS, DOSE_STEP } from './schema.js';
 import { addDays, medDayOffset, defaultMedDay } from './stats.js';
 import { dateLabel } from './i18n.js';
 
+// 跟 ui.js 的 esc 一樣；這檔在 node 測試直接載入（test/meds.test.mjs），ui.js 一載入就碰 document，不能 import
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 export function medLabel(t, m) {

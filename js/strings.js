@@ -29,7 +29,6 @@ export const STRINGS = {
   'ui.search': '搜尋', // searchField 的名字
   'ui.searchPlaceholder': '搜尋…',
   'ui.searchClear': '清除搜尋',
-  'ui.chipClear': '取消「{label}」', // activeChip 的 ✕
   'ui.notSaved': '還沒存：{message}', // guardSubmit：存檔失敗
   'ui.required': '請填「{label}」', // formModal：必填欄位沒填
   'ui.confirmWord': '刪除', // confirmTyped 預設要打的字
@@ -54,6 +53,11 @@ export const STRINGS = {
   'ui.selectDeleteNone': '刪除已選', // 還沒選（按鈕不能按）
   'ui.selectPick': '點一下勾選', // 選取中，列上的說明（rowTitle）
   'ui.deleteFailed': '刪除失敗：{message}',
+  // toastUndo（做完一件事的訊息帶「復原」）
+  'ui.undo': '復原', // 訊息上的按鈕
+  'ui.undone': '已復原', // 按了復原之後（done: true）
+  // initDataToasts：這台存不進去（db.onSaveError）
+  'ui.storageFull': '這台裝置的儲存空間滿了：剛剛的修改還沒存好。請先登入同步，或到「設定」匯出備份後清掉舊資料。',
 
   // ---- js/fontsize.js
   'font.title': '字體大小',
@@ -102,8 +106,28 @@ export const STRINGS = {
   'sync.switchConfirm': '這台電腦上的資料是 {from} 的。改用 {to} 登入會清掉這台的資料（{from} 的試算表不受影響），確定嗎？',
   'sync.switchConfirmPending': '這台電腦上的資料是 {from} 的（還有 {n} 筆修改沒上傳）。改用 {to} 登入會清掉這台的資料（{from} 的試算表不受影響），確定嗎？',
   'sync.switchCancelled': '沒有換帳號：這台的資料屬於 {owner}',
+  // 預設的換帳號確認（sync.js 的 defaultConfirm）：標題 switchTitle、按鈕 switchOk，下面條列換了會怎樣。待上傳 0 筆不列 switchItemPending
+  'sync.switchBody': '這台裝置上的資料是 {from} 的。',
+  'sync.switchItemClear': '改用 {to}：清掉這台的資料，改從 {to} 的試算表抓（{from} 的試算表不受影響）',
+  'sync.switchItemPending': '注意：還有 {n} 筆修改沒上傳到 {from} 的試算表，清掉就沒了（要保留請先取消，用 {from} 登入同步，或到「設定」匯出備份）',
+  'sync.switchItemCancel': '取消：不登入，這台的資料留著',
+  // 同步狀態的顯示文字（sync.statusText()：右上角、設定頁）
+  'sync.st.local': '本機', // 沒開啟雲端同步、只存在這台
+  'sync.st.loading': '準備中…', // SYNC_OPT_IN：剛按開啟，正在載入 Google 的程式
+  'sync.st.idle': '本機', // 記得帳號、這次打開還沒同步完
+  'sync.st.signedOut': '未登入',
+  'sync.st.expired': '需要重新連線',
+  'sync.st.syncing': '同步中…',
+  'sync.st.synced': '已同步',
+  'sync.st.pending': '待同步',
+  'sync.st.error': '還沒存到雲端',
+  'sync.st.choose': '選擇資料表',
   'sheets.notOurs': '這份試算表不是「{app}」的資料表，請選別份',
   'picker.title': '選擇「{app}」的資料表',
+
+  // ---- js/ui.js 的 initDataToasts：同步時在試算表上發現、已經修好的問題（sync.takeIssues()）
+  'sync.fixed': '試算表有 {n} 個地方整理過：{list}', // list：前三個問題（db.issue*），用 sync.fixedSep 接起來，超過三個加「…」
+  'sync.fixedSep': '；',
 };
 
 const fill = (s, vars) => String(s).replace(/\{(\w+)\}/g, (m, k) => (vars[k] == null ? m : String(vars[k])));

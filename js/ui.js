@@ -3,18 +3,14 @@
 // 手機清單表格（.m-list）、搜尋框、快速填入、縮圖、進行中的按鈕。
 // CSP 不允許 inline script：按鈕一律用 data-action，由 app.js 的事件委派處理。
 
-import * as siteConfig from './config.js';
+import { APP_ID, ICONS as SITE_ICONS, safeStorage } from './site.js';
 import { fieldVisible, fieldLabel, changedFields } from './fields.js';
 import { tr } from './strings.js';
 
-// 換個名字再讀：config.js 沒寫的選用設定（ICONS），esbuild 建置時才不會警告（import-is-undefined）
-const config = siteConfig;
-const { APP_ID } = config;
-
 /** 每台裝置自己記的設定（localStorage，不同步）：顯示方式、字體大小這類手機跟電腦習慣不一樣的。無痕模式之類存不了就這次有效 */
 export const local = {
-  get: (k, def) => { try { return localStorage.getItem(`${APP_ID}.${k}`) ?? def; } catch { return def; } },
-  set: (k, v) => { try { localStorage.setItem(`${APP_ID}.${k}`, v); } catch { /* 這次有效就好 */ } },
+  get: (k, def) => safeStorage.get(`${APP_ID}.${k}`) ?? def,
+  set: (k, v) => { safeStorage.set(`${APP_ID}.${k}`, v); },
 };
 
 export const $ = (sel, root = document) => root.querySelector(sel);
@@ -99,7 +95,7 @@ export const ICONS = {
   lock: '<rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
   help: '<circle cx="12" cy="12" r="10"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3M12 17h.01"/>',
   star: '<path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/>',
-  ...config.ICONS, // 網站自己的圖示在 config.js（同名蓋過上面的）
+  ...SITE_ICONS, // 網站自己的圖示在 config.js（同名蓋過上面的）
 };
 
 /** 用參照畫圖示：路徑只放一份在 applyIcons 加的 sprite 裡（#i-名稱） */
@@ -158,10 +154,6 @@ export const backLink = (href, text) => `<a class="back-link" href="${esc(href)}
 export const filterChip = ({ action, label, count, on = false, data = {}, cls = '' }) =>
   `<button type="button" class="filter-chip ${on ? 'active' : ''} ${cls}" data-action="${action}"${dataAttrs(data)} aria-pressed="${on}">${esc(label)}${count == null ? '' : ` ${count}`}</button>`;
 
-/** 「只看 X ✕」：目前套用的篩選，點 ✕ 取消（action 是取消的動作；來源：shopdesk、finance-watcher） */
-export const activeChip = (label, action, data = {}) =>
-  `<span class="filter-chip active">${esc(label)}<button type="button" class="chip-x" data-action="${action}"${dataAttrs(data)} aria-label="${esc(tr('ui.chipClear', { label }))}">${svgIcon('x')}</button></span>`;
-
 /**
  * 搜尋框＋自己的 ✕（瀏覽器內建的很小、各家長得不一樣；來源：finance-watcher）。沒打字時 ✕ 藏起來（css）。
  * 按 ✕ 清空並送出 input 事件，照常走你的搜尋（打字時只重畫列表、保留游標，見範例 renderItems）
@@ -211,41 +203,56 @@ export async function withBusy(btn, fn) {
  * 每格自動帶表頭的字（data-label，表頭有 data-short 就用短的）和表頭的 data-m（放哪裡）：
  *   top：第一行左邊（名稱、日期）；end：第一行右邊（最重要的數字）；wide：自己一行（備註）；act：按鈕（靠右）；
  *   end-act：第一行最右邊的按鈕（短的列）；hide：手機不顯示；沒寫：下面一格一格、上面有小標。
- * 畫面照常輸出 <tr>，列增減時自動重貼（initListTables 開機呼叫一次）。
+ * 畫面照常輸出 <tr>，新加的列自動貼上（initListTables 開機呼叫一次）。
  * 月報酬這種矩陣，左右滑才看得懂的，用 <table class="scroll-grid">（手機左右滑、第一欄固定）。
  */
-export function labelListTable(table) {
-  const ths = [...(table.tHead?.rows[0]?.cells || [])];
-  const labels = ths.map((th) => th.dataset.short || th.textContent.replace('ⓘ', '').trim());
-  for (const tr of table.querySelectorAll('tbody tr, tfoot tr')) {
-    let col = 0;
-    for (const td of tr.cells) {
-      const i = col;
-      col += td.colSpan;
-      if (!ths[i] || td.colSpan > 1) continue;
-      if (labels[i]) td.dataset.label = labels[i];
-      if (ths[i].dataset.m) td.dataset.m = ths[i].dataset.m;
-    }
+const listHeads = new WeakMap(); // 表格 → { ths, labels }：表頭每張表算一次，之後只貼新加的列
+function listHead(table) {
+  let h = listHeads.get(table);
+  if (!h) {
+    const ths = [...(table.tHead?.rows[0]?.cells || [])];
+    h = { ths, labels: ths.map((th) => th.dataset.short || th.textContent.replace('ⓘ', '').trim()) };
+    listHeads.set(table, h);
+  }
+  return h;
+}
+function labelListRow(row, { ths, labels }) {
+  let col = 0;
+  for (const td of row.cells) {
+    const i = col;
+    col += td.colSpan;
+    if (!ths[i] || td.colSpan > 1) continue;
+    if (labels[i]) td.dataset.label = labels[i];
+    if (ths[i].dataset.m) td.dataset.m = ths[i].dataset.m;
   }
 }
+function labelListTable(table) {
+  const h = listHead(table);
+  for (const row of table.querySelectorAll('tbody tr, tfoot tr')) labelListRow(row, h);
+}
 
-/** 開機呼叫一次：現在和之後畫出來的 .m-list 都會貼好標籤（只在列增減時重貼，格子裡的字變了不算） */
+/** 開機呼叫一次：現在和之後畫出來的 .m-list 都會貼好標籤（只貼新加的列；格子裡的字變了不算） */
 export function initListTables(root = document.body) {
   root.querySelectorAll('table.m-list').forEach(labelListTable);
-  const ROWS = new Set(['TABLE', 'THEAD', 'TBODY', 'TFOOT', 'TR']);
+  const SECTIONS = new Set(['THEAD', 'TBODY', 'TFOOT']);
   new MutationObserver((muts) => {
-    const tables = new Set();
+    const tables = new Set(); // 整張表要重貼的（新的表、換了表頭）
+    const rows = []; // 只要貼這一列的（tbody.innerHTML = … 換列）
     for (const m of muts) {
-      if (ROWS.has(m.target.nodeName)) {
-        const t = m.target.closest('table.m-list');
-        if (t) tables.add(t);
-      }
       for (const n of m.addedNodes) {
-        if (n.matches?.('table.m-list')) tables.add(n);
-        n.querySelectorAll?.('table.m-list').forEach((x) => tables.add(x));
+        if (n.nodeType !== 1) continue;
+        if (n.nodeName === 'TR' || SECTIONS.has(n.nodeName)) {
+          const t = n.closest('table');
+          if (!t?.matches('.m-list')) continue;
+          if (n.nodeName === 'THEAD' || n.parentNode?.nodeName === 'THEAD') { listHeads.delete(t); tables.add(t); } // 換了表頭
+          else if (n.nodeName === 'TR') rows.push([t, n]);
+          else tables.add(t);
+        } else if (n.matches('table.m-list')) tables.add(n);
+        else n.querySelectorAll('table.m-list').forEach((x) => tables.add(x));
       }
     }
     tables.forEach(labelListTable);
+    for (const [t, row] of rows) if (!tables.has(t)) labelListRow(row, listHead(t));
   }).observe(root, { childList: true, subtree: true });
 }
 
@@ -258,8 +265,11 @@ export function raise(el) {
   el.showPopover();
 }
 
+/** 訊息浮在開著的視窗上面：視窗打開、疊上確認之後再拉一次 */
+const raiseToasts = () => raise(document.getElementById('toast-container'));
+
 /** 同時最多幾則訊息：手機上連續操作時疊成三四則會蓋住清單 */
-export const TOAST_MAX = 2;
+const TOAST_MAX = 2;
 
 /** 超過 TOAST_MAX 則：先收最舊的一般訊息，有按鈕（復原）的最後才收；剛出現的 keep 不收 */
 function trimToasts(container, keep) {
@@ -273,8 +283,8 @@ function trimToasts(container, keep) {
 
 /**
  * 短訊息。type：success | error | info。
- * 一般訊息 3 秒後消失。action: { label, run } 加一個按鈕（例如「復原」），留久一點讓人來得及按：
- * 預設 8 秒（timeout 可改；timeout: 0 表示按了才消失）。id 相同的訊息不重複出現。
+ * 一般訊息預設 3 秒後消失（timeout 可改，例如存不進去的錯誤停久一點）。action: { label, run } 加一個按鈕（例如「復原」），
+ * 留久一點讓人來得及按：預設 8 秒（timeout: 0 表示按了才消失）。id 相同的訊息不重複出現。
  * 同時最多 TOAST_MAX（2）則：多的先收舊的，有按鈕的優先留著。
  */
 export function toast(message, type = 'success', { action, id, timeout } = {}) {
@@ -293,7 +303,7 @@ export function toast(message, type = 'success', { action, id, timeout } = {}) {
   }
   container.appendChild(t);
   trimToasts(container, t);
-  raise(container);
+  raiseToasts();
   if (action) {
     const btn = document.createElement('button');
     btn.type = 'button';
@@ -301,14 +311,47 @@ export function toast(message, type = 'success', { action, id, timeout } = {}) {
     btn.textContent = action.label;
     btn.addEventListener('click', () => { t.remove(); action.run(); });
     t.appendChild(btn);
-    const ms = timeout ?? 8000;
-    if (ms) {
-      t.style.animation = `slideIn 0.25s ease, fadeOut 0.3s ease ${Math.max(0, ms - 300) / 1000}s forwards`;
-      setTimeout(() => t.remove(), ms);
-    } else t.style.animation = 'slideIn 0.25s ease';
-    return;
   }
-  setTimeout(() => t.remove(), 3000);
+  // 沒有按鈕的不能「按了才消失」（沒得按）：timeout 0 當作沒給
+  const ms = action ? (timeout ?? 8000) : (timeout || 3000);
+  if (ms) {
+    t.style.animation = `slideIn 0.25s ease, fadeOut 0.3s ease ${Math.max(0, ms - 300) / 1000}s forwards`;
+    setTimeout(() => t.remove(), ms);
+  } else t.style.animation = 'slideIn 0.25s ease';
+}
+
+/**
+ * 做完一件事（刪除、整批修改）的訊息，帶一顆「復原」（tr('ui.undo')）。undo 可以直接給 db.recordChanges(…) 的結果：
+ * 是 null（什麼都沒改）就只顯示訊息、沒有按鈕。undo 可以是 async。
+ * 按下復原：跑 undo → 有給 render 就重畫 → done 有給就再顯示一則（true 是 tr('ui.undone')「已復原」，字串就用那段字）。
+ * type 預設 info，timeout 同 toast（有按鈕預設 8 秒）；label 換按鈕字（「整批復原」之類）。
+ *   toastUndo(`已刪除「${item.name}」`, db.recordChanges(() => db.remove('items', id)), { render });
+ */
+export function toastUndo(message, undo, { render, done = false, type = 'info', timeout, label = tr('ui.undo') } = {}) {
+  if (!undo) return toast(message, type, { timeout });
+  const run = async () => {
+    await undo();
+    render?.();
+    if (done) toast(done === true ? tr('ui.undone') : done);
+  };
+  toast(message, type, { timeout, action: { label, run } });
+}
+
+/**
+ * 資料層的提示，每個網站都一樣，開機呼叫一次（db、sync 由網站傳進來，ui.js 不 import 它們）：
+ * - db.onSaveError：這台存不進去（通常是空間滿了）要明講還沒存好，不能默默失敗（停 30 秒）
+ * - sync.takeIssues()：同步時在試算表上發現、已經修好的問題（缺 id、重複的列），列前三個（停 15 秒）
+ * 沒有雲端同步的網站只給 db。
+ *   initDataToasts({ db, sync });
+ */
+export function initDataToasts({ db, sync } = {}) {
+  db?.onSaveError((e) => e && toast(tr('ui.storageFull'), 'error', { id: 'save-error', timeout: 30000 }));
+  sync?.onStatus(() => {
+    const fixed = sync.takeIssues();
+    if (!fixed.length) return;
+    const list = fixed.slice(0, 3).join(tr('sync.fixedSep')) + (fixed.length > 3 ? '…' : '');
+    toast(tr('sync.fixed', { n: fixed.length, list }), 'info', { id: 'sync-fixed', timeout: 15000 });
+  });
 }
 
 /** 看得到、能填的欄位（不算勾選、選檔、拉桿、按鈕這種不用打字的，也不算唯讀的） */
@@ -334,66 +377,42 @@ export function focusFirstField(box) {
   else { box.tabIndex = -1; box.focus({ preventScroll: true }); }
 }
 
+/** 「id 或元素」都收：openDialog('x')、new ListSelect('card') */
+const elOf = (x) => (typeof x === 'string' ? document.getElementById(x) : x);
+
+/**
+ * 視窗打開後的共同收尾（#modal、寫在頁面裡的視窗）：打開、手機上主要按鈕放哪、焦點、訊息拉到視窗上面。
+ * 主要按鈕等下一個畫面前才算一次：呼叫的人（formModal 的 showIf）先把欄位藏好
+ */
+function showDialog(d, box) {
+  if (!d.open) d.showModal();
+  requestAnimationFrame(() => placeSave(box));
+  focusFirstField(box);
+  raiseToasts();
+}
+
 /** 打開共用的 #modal：放入內容、套圖示與按鈕組、把訊息拉到視窗上面。內容最外層要是 .modal */
 export function openModal(html) {
-  closeGuard = null; // 換了內容：上一個表單的「填了東西」不算
+  guardClose(null); // 換了內容：上一個表單的「填了東西」不算
   modal.innerHTML = html;
   applyIcons(modal);
   initSegmented(modal);
-  if (!modal.open) modal.showModal();
   const box = $('.modal', modal);
-  const place = () => requestAnimationFrame(() => placeSave(box)); // 等呼叫的人（formModal 的 showIf）先套完
-  placeSave(box);
-  place();
-  box.addEventListener('change', place);
-  box.addEventListener('toggle', place, true); // <details> 的 toggle 不會往上冒泡：用 capture
-  focusFirstField(box);
-  raise(document.getElementById('toast-container'));
+  // 展開收合（<details>）之後要不要打字的欄位會變：有 details 才聽（toggle 不會往上冒泡：用 capture）
+  if (box.querySelector('details')) box.addEventListener('toggle', () => placeSave(box), true);
+  showDialog(modal, box);
 }
 /** 直接關掉 #modal（存好之後、程式要關的時候用；不問「填了東西」） */
 export const closeModal = () => modal.close();
 
-// ---- 填了東西按關閉先問（formModal 自動接上；自己組的視窗用 guardClose）
-let closeGuard = null; // () => true 表示「填了東西還沒存」
-
 /**
  * 自己組的視窗（openModal）也要「填了東西按關閉、Esc、點外面時先問」：開完視窗後呼叫 guardClose(() => 有沒有填東西)。
- * 存好之後用 closeModal() 關（不問）。下一次 openModal 自動取消。formModal 已經接好（比打開時的值，改回去就不算）
+ * 存好之後用 closeModal() 關（不問）。下一次 openModal、視窗關掉時自動取消。formModal 已經接好（比打開時的值，改回去就不算）
  */
-export function guardClose(isDirty) { closeGuard = isDirty; }
+export function guardClose(isDirty) { dialogDirtyFn.set(modal, isDirty || NEVER_DIRTY); }
 
-/** 使用者要關 #modal（✕、取消、Esc、點外面）：填了東西就先疊一個確認問要不要放棄。回傳 Promise<boolean>（有沒有關） */
-export async function dismissModal() {
-  if (!modal.open) return true;
-  if (closeGuard?.() && !(await confirmOver({ title: tr('ui.discardTitle'), body: tr('ui.discardBody'), confirm: tr('ui.discard'), cancel: tr('ui.keepEditing'), danger: true }))) return false;
-  modal.close();
-  return true;
-}
-const guarded = () => modal.open && closeGuard?.();
-let reopen = false;
-if (modal) {
-  modal.addEventListener('close', () => {
-    // Esc 沒攔下來（見下面）：內容都還在，馬上打開再問。網站自己聽 #modal 的 close 的，這時會多收到一次
-    if (reopen) { reopen = false; modal.showModal(); dismissModal(); return; }
-    closeGuard = null;
-  });
-  // Esc。瀏覽器有時不讓攔（cancelable 是 false：上次 Esc 之後沒有點擊、打字就再按 Esc），只能關掉後再打開
-  modal.addEventListener('cancel', (e) => {
-    if (!guarded()) return;
-    e.preventDefault();
-    if (e.cancelable) dismissModal();
-    else reopen = true;
-  });
-  // 點外面（暗色區域）：網站 app.js 通常也有「點外面關閉」的監聽，在這裡先處理掉，不讓它直接關
-  modal.addEventListener('click', (e) => { if (e.target === modal) { e.stopPropagation(); dismissModal(); } });
-  // ✕、取消（data-action="close-modal"，網站 app.js 的 ACTIONS 直接 closeModal()）：填了東西就先攔下來問
-  modal.addEventListener('click', (e) => {
-    if (!e.target.closest?.('[data-action="close-modal"]') || !guarded()) return;
-    e.stopPropagation();
-    e.preventDefault();
-    dismissModal();
-  }, true);
-}
+/** 使用者要關 #modal（✕、取消、Esc、點外面都已經接好）：填了東西就先疊一個確認問要不要放棄。回傳 Promise<boolean>（有沒有關） */
+export const dismissModal = () => dismissDialog(modal);
 
 /**
  * 視窗標題列：手機上是 ✕｜標題｜儲存（saveLabel 有給才有儲存鈕）。subtitle：標題下面一句話（純文字），
@@ -450,11 +469,11 @@ export function confirmOver({ title, body = '', items = [], confirm = tr('ui.ok'
     overPending = resolve;
     if (!d.open) d.showModal();
     $(danger ? 'button[value=cancel]' : 'button[value=ok]', d).focus();
-    raise(document.getElementById('toast-container'));
+    raiseToasts();
   });
 }
 
-// ---- 寫在 index.html 裡的視窗（來源：finance-watcher）
+// ---- 視窗的「填了東西按關閉先問」：#modal 和寫在 index.html 裡的視窗共用（來源：finance-watcher）
 
 /*
  * 大部分視窗用 openModal(html)／formModal 每次組一個。內容很多、開關很多次的長表單（記帳視窗）也可以直接寫在 index.html：
@@ -462,9 +481,10 @@ export function confirmOver({ title, body = '', items = [], confirm = tr('ui.ok'
  * 行為跟 #modal 一樣：焦點、手機上主要按鈕放哪、訊息浮在上面；點外面、按 Esc、按 ✕／取消（data-action="close-modal"）
  * 時填了東西先問要不要放棄（confirmOver），存好之後用 closeDialog（不問）。
  */
+const NEVER_DIRTY = () => false;
 const dialogTouched = new WeakSet(); // 打開之後使用者動過（打字、點選）的
 const dialogOpened = new WeakMap(); // 打開時表單的值
-const dialogDirtyFn = new WeakMap(); // openDialog 給的 dirty
+const dialogDirtyFn = new WeakMap(); // openDialog 給的 dirty；#modal 是 guardClose 給的（沒給就不問）
 const formValues = (d) => JSON.stringify([...d.querySelectorAll('form')].map((f) => [...new FormData(f)].filter(([, v]) => typeof v === 'string')));
 /** 填了東西還沒存：有給 dirty 就問它；沒給就是「使用者動過，而且表單的值跟打開時不一樣」（程式自己填的值不算動過） */
 function dialogDirty(d) {
@@ -481,22 +501,35 @@ function readyDialog(d) {
   d.addEventListener('change', touch);
   // 一排按鈕、膠囊這種用按鈕選的：點了也算動過（關閉、送出不算）
   d.addEventListener('click', (e) => { if (e.isTrusted && e.target.closest?.('button:not([type=submit], [data-action="close-modal"])')) dialogTouched.add(d); });
+  // Esc。瀏覽器有時不讓攔（cancelable 是 false：上次 Esc 之後沒有點擊、打字就再按 Esc），只能關掉後再打開
   let reopen = false;
   d.addEventListener('cancel', (e) => {
     if (!dialogDirty(d)) return;
     e.preventDefault();
     if (e.cancelable) dismissDialog(d);
-    else reopen = true; // 瀏覽器不讓攔的 Esc：關掉後馬上打開再問（同 #modal）
+    else reopen = true;
   });
+  // Esc 沒攔下來：內容都還在，馬上打開再問。網站自己聽 close 的，這時會多收到一次
   d.addEventListener('close', () => { if (reopen) { reopen = false; d.showModal(); dismissDialog(d); } });
-  d.addEventListener('click', (e) => { if (e.target === d) { e.stopPropagation(); dismissDialog(d); } }); // 點外面
-  // ✕、取消：在這裡處理掉，網站的事件委派收不到
+  // 點外面（暗色區域）：網站 app.js 通常也有「點外面關閉」的監聽，在這裡先處理掉，不讓它直接關
+  d.addEventListener('click', (e) => { if (e.target === d) { e.stopPropagation(); dismissDialog(d); } });
+  // ✕、取消（data-action="close-modal"）：在這裡處理掉，網站的事件委派收不到
   d.addEventListener('click', (e) => {
-    if (!e.target.closest?.('[data-action="close-modal"]')) return;
+    const btn = e.target.closest?.('[data-action="close-modal"]');
+    if (!btn) return;
     e.stopPropagation();
+    // 連結（<a href data-action="close-modal">）：關掉視窗、照常換頁，不問（是使用者自己要離開去看別頁）
+    if (btn.tagName === 'A' && btn.hasAttribute?.('href')) { closeDialog(d); return; }
     e.preventDefault();
     dismissDialog(d);
   }, true);
+}
+
+if (modal) {
+  readyDialog(modal);
+  guardClose(null);
+  // 關掉了（不是 Esc 關掉又打開再問的那次）：「填了東西」不算了
+  modal.addEventListener('close', () => { if (!modal.open) guardClose(null); });
 }
 
 /**
@@ -504,26 +537,19 @@ function readyDialog(d) {
  * dirty：() => 有沒有沒存的修改，欄位以外也有東西可以改、或不想問（() => false）時給
  */
 export function openDialog(dialog, { dirty } = {}) {
-  const d = typeof dialog === 'string' ? document.getElementById(dialog) : dialog;
+  const d = elOf(dialog);
   readyDialog(d);
   dialogTouched.delete(d);
   if (dirty) dialogDirtyFn.set(d, dirty); else dialogDirtyFn.delete(d);
   dialogOpened.set(d, formValues(d));
-  if (!d.open) d.showModal();
-  const box = $('.modal', d) ?? d;
-  placeSave(box);
-  focusFirstField(box);
-  raise(document.getElementById('toast-container'));
+  showDialog(d, $('.modal', d) ?? d);
   return d;
 }
 /** 直接關掉（存好之後、程式要關的時候；不問） */
-export function closeDialog(dialog) {
-  const d = typeof dialog === 'string' ? document.getElementById(dialog) : dialog;
-  d.close();
-}
+export const closeDialog = (dialog) => elOf(dialog).close();
 /** 使用者要關（點外面、Esc、✕、取消都已經接好；自己的「返回」鈕用這個）：填了東西先問。回傳 Promise<boolean>（有沒有關） */
 export async function dismissDialog(dialog) {
-  const d = typeof dialog === 'string' ? document.getElementById(dialog) : dialog;
+  const d = elOf(dialog);
   if (!d.open) return true;
   if (dialogDirty(d) && !(await confirmOver({ title: tr('ui.discardTitle'), body: tr('ui.discardBody'), confirm: tr('ui.discard'), cancel: tr('ui.keepEditing'), danger: true }))) return false;
   d.close();
@@ -717,7 +743,7 @@ export function onRowOpen(box, open, key = 'sel') {
  */
 export class ListSelect {
   constructor(box, { render, open, remove }) {
-    this.card = typeof box === 'string' ? document.getElementById(box) : box;
+    this.card = elOf(box);
     this.card.classList.add('select-scope');
     this.ids = new Set();
     this.shown = [];
@@ -990,15 +1016,21 @@ export function formModal({ title, subtitle = '', fields, values = {}, onSave, o
   // 跟著別的欄位變的：要不要出現（showIf／hideIf）、標題（labelIf）
   const dynamic = real.filter((f) => f.showIf || f.hideIf || f.labelIf)
     .map((f) => ({ f, group: form.elements[f.name].closest('.form-group, .inline-check') }));
-  const applyShowIf = () => {
+  // 欄位冒出來／收起來之後，手機上的主要按鈕可能要換位置（要不要打字變了）
+  const box = $('.modal', modal);
+  const toggles = dynamic.some(({ f }) => f.showIf || f.hideIf);
+  const applyShowIf = (e) => {
     const v = read();
     for (const { f, group } of dynamic) {
       group.hidden = !fieldVisible(f, v);
       if (f.labelIf) $('.label-text', group).textContent = fieldLabel(f, v);
     }
+    if (e && toggles) placeSave(box); // 打開時不用：openModal 會在下一個畫面前算
   };
-  applyShowIf();
-  form.addEventListener('change', applyShowIf);
+  if (dynamic.length) {
+    applyShowIf();
+    form.addEventListener('change', applyShowIf);
+  }
   const initial = read(); // 打開時的值（還沒被 onInput 帶入）：給 onSave，只寫改過的欄位（onInput 打開時帶入的也算改過，才會存進去）
   if (onInput) {
     // 一排按鈕（data-segmented）只發 change；文字框兩個都發，onInput 會多叫一次，沒關係（要冪等：照目前的值重算）

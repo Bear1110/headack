@@ -7,7 +7,7 @@
 // - 每根長條都可 hover / 鍵盤聚焦，顯示數值提示；並附「表格」檢視，數值不必靠 hover 才看得到
 // - 文字一律用文字色，不用資料色
 
-const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+import { esc } from './ui.js';
 
 // 漂亮的刻度：0 開始，最多約 4 格
 function niceTicks(max) {

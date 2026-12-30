@@ -6,10 +6,9 @@ import { OPTIONS, MOH_THRESHOLDS, MED_BY_CODE } from './schema.js';
 import { RANGE_PRESETS, resolveRange, previousRange, filterRecords, analyze, firstDay, MIN_DAYS_FOR_RATE } from './analysis.js';
 import { columnChart, tableView, proportionList, attachTooltips, applyProportions } from './charts.js';
 import { medLabel } from './widgets.js';
-import { icon } from './icons.js';
+import { esc, svgIcon } from './ui.js';
 import { weekdayLabel } from './i18n.js';
 
-const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const STATE_KEY = 'hl.statsState';
 const MED_CATS = ['simple', 'combination', 'triptan', 'ergot', 'opioid'];
 
@@ -82,7 +81,7 @@ export function createStatsView(root, { t, getLang, getRecords, onAiAnalysis, em
         <div class="seg stats-tabs" role="tablist">
           ${['self', 'doctor'].map((tab) => `<button type="button" role="tab" data-tab="${tab}" aria-selected="${state.tab === tab}" aria-checked="${state.tab === tab}">${esc(t(`st.tab_${tab}`))}</button>`).join('')}
         </div>
-        <button type="button" class="ai-chip no-print" data-ai title="${esc(t('ai.desc'))}">${icon('sparkle')}<span>${esc(t('ai.title'))}</span></button>
+        <button type="button" class="ai-chip no-print" data-ai title="${esc(t('ai.desc'))}">${svgIcon('sparkle')}<span>${esc(t('ai.title'))}</span></button>
       </div>`;
   }
 

@@ -8,7 +8,7 @@
 // ★ 這個檔案是 reze-helper 共用的，網站不要改：資料表在 config.js 的 TABLES，其他選用設定見 config.js 的說明。
 //   用到的網站見 docs/sync.md。
 //
-// 選用設定（config.js 沒寫就用預設，舊網站的 config.js 不用補）：
+// 選用設定（config.js 沒寫就用 js/site.js 的預設，舊網站的 config.js 不用補）：
 //   STORAGE_PREFIX  localStorage 鍵的前綴（預設 APP_ID）。舊網站用過別的前綴（cp、fw、bp、hl）就填那個，資料不用搬
 //   LEGACY_KEYS     { 表名: 舊的 localStorage 鍵 }：舊版把一張表存成一個 JSON 陣列的鍵，第一次載入時搬過來（bpack、headack）
 //   LEGACY_OUTBOX   { table, key }：舊版的待送佇列（[{ type: 'upsert'|'patch'|'delete', id|record }]），搬成待同步
@@ -20,17 +20,12 @@
 //   blankUsesDefault（文字欄位空白也套預設，finance-watcher 的舊規則）、normalize(row)（轉完型別後再整理一次）、
 //   format: { 欄位: (值) => 試算表的格子 }（寫進試算表時怎麼寫，例如 headack 的用藥）。
 
-import * as siteConfig from './config.js';
+import { APP_ID, TABLES, LOG_TABS, SETTING_DEFAULTS, RETIRED_SHEET_IDS, STORAGE_PREFIX, LEGACY_KEYS, LEGACY_OUTBOX } from './site.js';
 import { tr } from './strings.js';
-// 換個名字再讀：config.js 沒寫的選用設定，esbuild 建置時才不會警告（import-is-undefined）；行為跟直接讀一樣
-const config = siteConfig;
 
-const { APP_ID, TABLES } = config;
-const LOG_TABS = config.LOG_TABS ?? [];
-const SETTING_DEFAULTS = config.SETTING_DEFAULTS ?? {};
-export const RETIRED_SHEET_IDS = config.RETIRED_SHEET_IDS ?? [];
-/** localStorage 鍵的前綴（sync.js、auth.js 也用同一個） */
-export const PREFIX = config.STORAGE_PREFIX ?? APP_ID;
+export { RETIRED_SHEET_IDS };
+/** localStorage 鍵的前綴（sync.js、auth.js 也用同一個；網站讀這個或 site.js 的 STORAGE_PREFIX 都可以） */
+export const PREFIX = STORAGE_PREFIX;
 
 const tableKey = (name) => `${PREFIX}.t.${name}.v1`;
 const PENDING_KEY = `${PREFIX}.pending.v1`;
@@ -71,6 +66,12 @@ const mergeRowHooks = {};
 function storage() {
   try { return globalThis.window?.localStorage ?? null; } catch { return null; }
 }
+
+/**
+ * 試算表一列上使用者自己加的欄位（[[第幾欄, 值]]）：sheets.js 的 readAll 放在讀到的列上，remoteRows 補好 id 之後
+ * 照最後的 key 對回去，mergeTable 再放到要寫的列上（writeTables 照原樣寫回去）。Symbol：不會存進 localStorage、不影響比對
+ */
+export const EXTRA_CELLS = Symbol('extraCells');
 
 export function rowKey(table, row) {
   const k = SCHEMA[table].key || 'id';
@@ -206,13 +207,13 @@ function migrateBlobs(ls) {
  */
 function migrateLegacy(ls) {
   const fallback = {};
-  const ob = config.LEGACY_OUTBOX;
+  const ob = LEGACY_OUTBOX;
   const obRaw = ob && SCHEMA[ob.table] ? ls.getItem(ob.key) : null;
   const ops = obRaw == null ? [] : [JSON.parse(obRaw)].flat().filter((op) => op && typeof op === 'object');
   const opKey = (op) => String(op.id ?? op.record?.id ?? '');
   const notOnSheet = new Set(ops.filter((op) => op.type === 'upsert' && op.isNew).map(opKey));
   const seenAdd = {};
-  for (const [name, key] of Object.entries(config.LEGACY_KEYS ?? {})) {
+  for (const [name, key] of Object.entries(LEGACY_KEYS)) {
     if (!SCHEMA[name] || ls.getItem(tableKey(name)) != null) continue;
     const raw = ls.getItem(key);
     if (raw == null) continue;
@@ -496,23 +497,32 @@ let lastId = 0;
  * 新的 id：毫秒 × 100 + 亂數（0–99），同一台嚴格遞增。不看表裡最大的 id：別台時鐘快、或表裡有很大的 id 時，
  * 「最大值 + 1」會讓兩台算出同一個號碼。兩台要同一毫秒、同一個亂數才會撞（而且撞到現有的會往後找）。
  * 只用 15 位數（到西元 2286 年都夠）：試算表的數字只準到 15 位。舊的 id（小整數、毫秒 × 10）照用，新的一定比舊的大。
- * id 欄位是文字的表（bpack、headack）用 UUID。taken：另外要避開的 key（合併試算表時，還沒放進表裡的列）。來源：color-picker。
+ * id 欄位是文字的表（bpack、headack）用 UUID。taken：另外要避開的 key（合併試算表時，還沒放進表裡的列）；
+ * local：localIds() 先算好的（一次補很多個時才傳）。來源：color-picker。
  */
-export function nextId(table, taken = null) {
+export function nextId(table, taken = null, local = null) {
   if (textId(table)) {
+    const used = local?.ids ?? new Set(tables[table].map((r) => r.id));
     let id;
-    do id = uuid(); while (taken?.has(id) || tables[table].some((r) => r.id === id));
+    do id = uuid(); while (taken?.has(id) || used.has(id));
     return id;
   }
   let id = Math.max(lastId + 1, Date.now() * 100 + Math.floor(Math.random() * 100));
-  let max = 0;
-  for (const r of tables[table]) if (r.id > max) max = r.id;
+  const max = local?.max ?? tables[table].reduce((m, r) => (r.id > m ? r.id : m), 0);
   if (id <= max || taken) { // 平常新的 id 比表裡每一個都大，不用查；只有表裡有更大的（別台時鐘快）才逐一避開
-    const used = new Set(tables[table].map((r) => r.id));
+    const used = local?.ids ?? new Set(tables[table].map((r) => r.id));
     while (used.has(id) || taken?.has(String(id))) id++;
   }
   lastId = id;
   return id;
+}
+
+/** 這台某張表的 id（Set）和最大的 id：一次補很多個 id 時（remoteRows）先算好傳給 nextId，不用每補一個掃一次整張表 */
+function localIds(table) {
+  const ids = new Set();
+  let max = 0;
+  for (const r of tables[table]) { ids.add(r.id); if (r.id > max) max = r.id; }
+  return { ids, max };
 }
 
 /** 文字太長，試算表放不下：不讓存。before：修改前的列（只檢查改到的欄位：舊資料本來就太長的，不擋其他欄位的修改）。來源：color-picker */
@@ -565,6 +575,8 @@ function replaceAt(table, i, row) {
   tables[table][i] = r;
   if (JSON.stringify(before) !== JSON.stringify(r)) {
     recorder?.push({ op: 'put', table, key: oldKey, row: before });
+    // 改了識別欄位：新 key 的列也記成新增，復原時（倒著做）先拿掉它、再放回舊的，不會留下兩列
+    if (oldKey !== newKey) recorder?.push({ op: 'insert', table, key: newKey });
     const fields = oldKey === newKey ? editBase(table, newKey, before, r) : null;
     if (oldKey !== newKey) markChanged(table, oldKey, true);
     markChanged(table, newKey, false);
@@ -865,10 +877,16 @@ function remoteRows(table, remote) {
   const named = typeof keyCol === 'string' && !idKeyed;
   const hasId = (n) => (textId(table) ? !!n.id : n.id > 0);
   const byKey = new Map();
+  const extras = new Map(); // key（補好 id 之後的）→ 使用者自己加的欄位
   const issues = [];
   let fixed = false;
   let noId = 0;
-  const fresh = (n) => { const id = nextId(table, byKey); fixed = true; return { ...n, id }; };
+  const put = (k, n, raw) => {
+    byKey.set(k, n);
+    if (raw[EXTRA_CELLS]) extras.set(k, raw[EXTRA_CELLS]); else extras.delete(k);
+  };
+  let local = null; // 這台的 id：第一次要補 id 時才算，之後每補一個不用再掃整張表
+  const fresh = (n) => { const id = nextId(table, byKey, (local ??= localIds(table))); fixed = true; return { ...n, id }; };
   for (const raw of remote) {
     let n = normalizeRow(table, raw);
     if (idKeyed && !hasId(n)) { n = fresh(n); noId++; }
@@ -876,66 +894,104 @@ function remoteRows(table, remote) {
     let k = rowKey(table, n);
     if (byKey.has(k)) {
       if (same(byKey.get(k), n)) { issues.push(tr('db.issueSameRow', { table, key: k })); continue; }
-      if (!idKeyed) { issues.push(tr('db.issueDupKey', { table, key: k })); byKey.set(k, n); continue; }
+      if (!idKeyed) { issues.push(tr('db.issueDupKey', { table, key: k })); put(k, n, raw); continue; }
       n = fresh(n);
       issues.push(tr('db.issueDupId', { table, id: k, newId: n.id }));
       k = rowKey(table, n);
     }
-    byKey.set(k, n);
+    put(k, n, raw);
   }
   if (noId) issues.push(tr('db.issueNoId', { table, n: noId }));
-  return { byKey, issues, fixed };
+  return { byKey, extras, issues, fixed };
 }
 
 /**
- * Merge sheet rows with local edits.
+ * 合併分兩步：planMerge 只算（不動這台的資料），試算表寫成功後 commitMerge 才把結果套回這台。
+ * 寫失敗（網路斷了、別人同時在寫要重讀）時這台的資料完全沒動、修改還在待同步，下次重算一樣的結果（衝突也一樣算得出來）。
+ *
+ * planMerge(table, remote, taken)：
  *   remote: rows read from the sheet
  *   taken:  keys this sync is pushing (from takePending)
- *   live:   keys changed since the sync started (still in pending)
- * Replaces the local table with remote + taken edits + live edits. Returns
- * { toWrite: remote + taken edits, remoteDirty: toWrite differs from the sheet,
- *   localChanged: the local table's contents changed, conflicts: [{ local, remote }],
- *   written: { key: [hash before, hash after] }（見 settlePending）, issues: 試算表裡修正過的問題（給使用者看） }.
+ * 回傳 { toWrite: 試算表的列＋這台這一輪的修改（要寫回試算表的整份）, remoteDirty: toWrite 跟試算表不一樣,
+ *   conflicts: [{ local, remote, merged? }], written: { key: [寫之前的雜湊, 寫進去的雜湊] }（見 settlePending）,
+ *   issues: 試算表裡修正過的問題（給使用者看） }，另外帶 commitMerge 要用的東西。
  * 標成改過、但這台沒有那列（存不進去、被還原了）的 key 不動試算表的：只有明確的刪除才刪。
  * 有 version 的表：這台改的列，試算表上的版本跟上次同步看到的不同（也不是這台的版本），就是別人同時改了：
  *   留試算表的，這台的放進 conflicts。沒看過的列（升級前的資料）照舊以這台為準。
  * 有 updatedAt 的表（bpack、headack 的 updated_at）：最後編輯的為準——試算表上那列的修改時間比這台的新，留試算表的；
  *   上次同步還在、這次試算表上沒有的列是別台刪掉了，刪除為準（不會再被這台加回去）。兩種都放進 conflicts。
  * merge: 'fields' 的表（bpack、headack）：改過的列只套改了的那幾格，見 mergeFields。
+ * 試算表上的列跟這台的一模一樣時，放的是這台原本的物件（之後比對 a === b 就成立，不用再 JSON.stringify）。
  */
-export function mergeTable(table, remote, taken) {
+export function planMerge(table, remote, taken) {
   const s = SCHEMA[table];
   const key = (r) => rowKey(table, r);
   const ver = s.version;
   const upd = s.updatedAt;
-  const hook = mergeRowHooks[table];
-  const before = tables[table];
-  const localByKey = new Map(before.map((r) => [key(r), r]));
-  const { byKey: remoteByKey, issues, fixed } = remoteRows(table, remote);
-  const merged = new Map(remoteByKey);
+  const localByKey = new Map(tables[table].map((r) => [key(r), r]));
+  const { byKey: remoteByKey, extras, issues, fixed } = remoteRows(table, remote);
+  const merged = new Map();
+  const unchanged = new Set(); // 這台的那列跟試算表的一模一樣（merged 放的是這台的物件）
+  for (const [k, r] of remoteByKey) {
+    const mine = localByKey.get(k);
+    if (mine && same(mine, r)) { merged.set(k, mine); unchanged.add(k); } else merged.set(k, r);
+  }
   const conflicts = [];
-  const base = seen[table];
-  const apply = (p, check) => {
-    if (!p) return;
-    for (const k of p.del) merged.delete(k);
-    for (const k of p.up) {
-      const r = localByKey.get(k);
-      if (!r) continue;
-      const theirs = remoteByKey.get(k);
-      const fields = s.merge === 'fields' ? p.base?.[k] : null;
-      if (fields) { mergeFields(k, r, fields, check); continue; }
-      if (check && ver && theirs && base?.[k] !== undefined && theirs[ver] !== base[k] && theirs[ver] !== r[ver] && !same(theirs, r)) { conflicts.push({ local: r, remote: theirs }); continue; }
-      if (check && upd) {
-        if (!theirs && base?.[k] !== undefined) { conflicts.push({ local: r, remote: null }); continue; }
-        if (theirs && String(theirs[upd] ?? '') > String(r[upd] ?? '')) { conflicts.push({ local: r, remote: theirs }); continue; }
-      }
-      merged.set(k, hook ? hook(r, theirs) : r);
+  overlay({ table, merged, remoteByKey, localByKey, conflicts, base: seen[table] }, taken, true);
+  // 使用者自己加的欄位跟著試算表上原本那一列（這台改過的列也是）；只放在要寫的這份，本機的列不帶
+  const toWrite = [...merged].map(([k, r]) => (extras.has(k) ? { ...r, [EXTRA_CELLS]: extras.get(k) } : r));
+  const writtenKeys = {};
+  if (taken) {
+    for (const k of [...taken.up, ...taken.del]) {
+      const h = [rowHash(remoteByKey.get(k)), rowHash(merged.get(k))];
+      if (h[0] !== h[1]) writtenKeys[k] = h;
     }
-  };
+  }
+  const sameAsRemote = (k, r) => { const theirs = remoteByKey.get(k); return r === theirs || (unchanged.has(k) && r === localByKey.get(k)) || same(r, theirs); };
+  const remoteDirty = fixed || merged.size !== remote.length || [...merged].some(([k, r]) => !sameAsRemote(k, r));
+  const seenNext = ver || upd ? Object.fromEntries([...merged].map(([k, r]) => [k, r[ver || upd] ?? ''])) : null;
+  return { table, toWrite, remoteDirty, conflicts, written: writtenKeys, issues, merged, remoteByKey, seen: seenNext, epoch };
+}
+
+/**
+ * 把 planMerge 算好的結果套回這台（試算表寫成功之後）：同步開始後才改的（還在 pending）疊在上面，下一輪再寫。
+ * 有 version／updatedAt 的表記下這次試算表上的版本（settlePending 才算數）。回傳這台的資料有沒有變。
+ * 算完之後這台的資料被整個清掉或換掉了（登出、換帳號、匯入備份）就不套：不會把清掉的資料又放回來。
+ */
+export function commitMerge(plan) {
+  const { table } = plan;
+  if (plan.epoch !== epoch) return false;
+  const before = tables[table];
+  const localByKey = new Map(before.map((r) => [rowKey(table, r), r]));
+  const merged = new Map(plan.merged);
+  overlay({ table, merged, remoteByKey: plan.remoteByKey, localByKey, conflicts: null, base: null }, pending[table], false);
+  if (plan.seen) (nextSeen ??= {})[table] = plan.seen;
+  let localChanged = merged.size !== before.length;
+  tables[table] = [...merged].map(([k, r]) => {
+    const mine = localByKey.get(k);
+    if (r === mine) return r;
+    if (mine && same(r, mine)) return mine; // 一樣就留原本的物件
+    localChanged = true;
+    return r;
+  });
+  if (localChanged) scheduleSave(table);
+  return localChanged;
+}
+
+/**
+ * 把這台的修改（p：{ up, del, base }）疊到 merged 上。check：這一輪要寫上去的修改（看衝突）；
+ * false：同步途中才改的（直接疊上去，下一輪再決定）。
+ */
+function overlay({ table, merged, remoteByKey, localByKey, conflicts, base }, p, check) {
+  if (!p) return;
+  const s = SCHEMA[table];
+  const ver = s.version;
+  const upd = s.updatedAt;
+  const hook = mergeRowHooks[table];
   // merge: 'fields'：只把這台改的那幾格套到試算表最新的那列上，其他格用試算表的。
   // 同一格兩邊都改了（試算表那格已經不是改之前的值）才看 updatedAt：試算表的比較新就留試算表的那格。
   // 試算表上已經沒有那列：別台刪掉了，刪除為準（那列是改過的舊列，一定曾經在試算表上）。
-  const mergeFields = (k, r, fields, check) => {
+  const mergeFields = (k, r, fields) => {
     const cur = merged.get(k);
     if (!cur) {
       if (check) conflicts.push({ local: r, remote: null });
@@ -957,22 +1013,29 @@ export function mergeTable(table, remote, taken) {
     if (lost && check) conflicts.push({ local: r, remote: cur, merged: row });
     merged.set(k, hook ? hook(row, remoteByKey.get(k)) : row);
   };
-  apply(taken, true);
-  const toWrite = [...merged.values()];
-  const writtenKeys = {};
-  if (taken) {
-    for (const k of [...taken.up, ...taken.del]) {
-      const h = [rowHash(remoteByKey.get(k)), rowHash(merged.get(k))];
-      if (h[0] !== h[1]) writtenKeys[k] = h;
+  for (const k of p.del) merged.delete(k);
+  for (const k of p.up) {
+    const r = localByKey.get(k);
+    if (!r) continue;
+    const theirs = remoteByKey.get(k);
+    const fields = s.merge === 'fields' ? p.base?.[k] : null;
+    if (fields) { mergeFields(k, r, fields); continue; }
+    if (check && ver && theirs && base?.[k] !== undefined && theirs[ver] !== base[k] && theirs[ver] !== r[ver] && !same(theirs, r)) { conflicts.push({ local: r, remote: theirs }); continue; }
+    if (check && upd) {
+      if (!theirs && base?.[k] !== undefined) { conflicts.push({ local: r, remote: null }); continue; }
+      if (theirs && String(theirs[upd] ?? '') > String(r[upd] ?? '')) { conflicts.push({ local: r, remote: theirs }); continue; }
     }
+    merged.set(k, hook ? hook(r, theirs) : r);
   }
-  if (ver || upd) (nextSeen ??= {})[table] = Object.fromEntries(toWrite.map((r) => [key(r), r[ver || upd] ?? '']));
-  apply(pending[table], false);
-  tables[table] = [...merged.values()];
-  const remoteDirty = fixed || toWrite.length !== remote.length || toWrite.some((r) => !same(r, remoteByKey.get(key(r))));
-  const localChanged = tables[table].length !== before.length || tables[table].some((r) => !same(r, localByKey.get(key(r))));
-  if (localChanged) scheduleSave(table);
-  return { toWrite, remoteDirty, localChanged, conflicts, written: writtenKeys, issues };
+}
+
+/**
+ * planMerge＋commitMerge 一次做完（馬上套回這台，不等試算表寫完）：網站自己的測試、或不寫試算表的合併用。
+ * 回傳 planMerge 的結果加上 localChanged。同步（js/cloud/sync.js）分開呼叫：寫成功才套。
+ */
+export function mergeTable(table, remote, taken) {
+  const plan = planMerge(table, remote, taken);
+  return { ...plan, localChanged: commitMerge(plan) };
 }
 
 /** 刪除所有資料（設定保留）：照一般刪除記成待同步，試算表上的也會刪 */

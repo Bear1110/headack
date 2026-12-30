@@ -8,8 +8,7 @@
 
 import { OPTIONS, newDose } from './schema.js';
 import { createHeadMap, intensityButtons } from './widgets.js';
-
-const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+import { esc } from './ui.js';
 
 // 預兆與伴隨症狀合成一題（欄位不同）
 const SYMPTOM_CHOICES = [

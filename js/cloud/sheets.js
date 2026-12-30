@@ -10,17 +10,12 @@
 //
 // ★ 這個檔案是 reze-helper 共用的，網站不要改。
 
-import * as siteConfig from '../config.js';
-import { SCHEMA, SYNCED_TABLES, RETIRED_SHEET_IDS, MAX_CELL, rowKey, normalizeRow } from '../db.js';
+import { APP_NAME, APP_PROPERTY, LOG_TABS, SYNC_META_TAB, SPREADSHEET_TITLE, SPREADSHEET_LOCALE, SPREADSHEET_TIME_ZONE } from '../site.js';
+import { SCHEMA, SYNCED_TABLES, RETIRED_SHEET_IDS, MAX_CELL, EXTRA_CELLS } from '../db.js';
 import { tr } from '../strings.js';
-// 換個名字再讀：config.js 沒寫的選用設定，esbuild 建置時才不會警告（import-is-undefined）；行為跟直接讀一樣
-const config = siteConfig;
 
-const APP_NAME = config.APP_NAME ?? config.APP_ID;
-const APP_PROPERTY = config.APP_PROPERTY ?? { key: config.APP_ID, value: '1' };
-const LOG_TABS = config.LOG_TABS ?? [];
 /** 選用：放版本號的隱藏分頁 { sheetId, title }（color-picker 是 { sheetId: 13, title: '_sync' }） */
-const META = config.SYNC_META_TAB ?? null;
+const META = SYNC_META_TAB;
 
 const SHEETS = 'https://sheets.googleapis.com/v4/spreadsheets';
 const DRIVE = 'https://www.googleapis.com/drive/v3/files';
@@ -93,8 +88,6 @@ async function api(token, url, { method = 'GET', body } = {}) {
 
 const quoteTitle = (title) => `'${title.replace(/'/g, "''")}'`;
 const rangeOf = (title, a1 = '') => quoteTitle(title) + (a1 ? `!${a1}` : '');
-/** 新內容比舊的短：要清掉的整列（只清原本有資料的列：超過表格範圍的 range 會被拒絕）。overwrite 用 */
-export const tailClear = (range, rows, oldRows) => (oldRows > rows ? [range(`${rows + 1}:${oldRows}`)] : []);
 /** 這一列有沒有任何字 */
 const hasText = (row) => !!row?.some((c) => String(c ?? '').trim());
 
@@ -153,10 +146,10 @@ const metaProps = (title = META.title) => ({ sheetId: META.sheetId, title, hidde
 
 /** config.js：SPREADSHEET_TITLE 可以是函式（bpack、headack 依介面語言取名）；SPREADSHEET_LOCALE／SPREADSHEET_TIME_ZONE 設 null 就讓 Google 用使用者的預設 */
 function spreadsheetProps() {
-  const t = config.SPREADSHEET_TITLE;
-  const locale = 'SPREADSHEET_LOCALE' in config ? config.SPREADSHEET_LOCALE : 'zh_TW';
-  const timeZone = 'SPREADSHEET_TIME_ZONE' in config ? config.SPREADSHEET_TIME_ZONE : 'Asia/Taipei';
-  return { title: typeof t === 'function' ? t() : (t ?? APP_NAME), ...(locale ? { locale } : {}), ...(timeZone ? { timeZone } : {}) };
+  const t = SPREADSHEET_TITLE;
+  const locale = SPREADSHEET_LOCALE;
+  const timeZone = SPREADSHEET_TIME_ZONE;
+  return { title: typeof t === 'function' ? t() : t, ...(locale ? { locale } : {}), ...(timeZone ? { timeZone } : {}) };
 }
 
 async function createSpreadsheet(token) {
@@ -215,10 +208,10 @@ export class Spreadsheet {
     this.headers = {}; // table -> [header names] as last read
     this.widths = {}; // table -> 最寬的那一列有幾格（使用者在沒有標題的欄位寫的也算）
     this.rows = {}; // table -> rows holding data (header included), as last read
-    this.extras = {}; // table -> Map(key -> [[第幾欄, 值]])：使用者自己加的欄位，整頁重寫時照原樣寫回去
     this.loose = {}; // table -> [[[第幾欄, 值]]]：我們的欄位全空、只有使用者自己的欄位有字的列，整頁重寫時接在資料後面照原樣寫回去
     this.rev = 0; // SYNC_META_TAB：上次讀到或寫入的版本號
     this.writeToken = ''; // 版本號旁邊的 token
+    this.tails = {}; // readTail({ keep: true })：sheetId → { n, at, rowCount, last（最後一列資料在第幾列）, rows, lastRow（那列的 JSON） }
   }
 
   get url() {
@@ -240,24 +233,13 @@ export class Spreadsheet {
 
   /** Add tabs that are missing (older sheet, or a tab the user deleted). Returns true if any. */
   async ensureTabs(token) {
-    const missing = SYNCED_TABLES.filter((t) => this.titles[SHEET_IDS[t]] == null);
-    const missingLogs = LOG_TABS.filter((t) => this.titles[t.sheetId] == null);
-    const missingMeta = META && this.titles[META.sheetId] == null;
-    if (!missing.length && !missingLogs.length && !missingMeta) return false;
-    const taken = new Set(Object.values(this.titles));
-    const freeTitle = (title, id) => (taken.has(title) ? `${title}_${id}` : title); // 同名的分頁已經有了（使用者自己建的）
-    const requests = missing.map((t) => ({
-      addSheet: { properties: tabProps(SHEET_IDS[t], freeTitle(tabTitle(t), SHEET_IDS[t])) },
-    }));
-    for (const tab of missingLogs) { // 舊的表（還沒有這個紀錄分頁）、或使用者刪掉了：補回來，第一列寫好標題
-      requests.push({ addSheet: { properties: logTabProps(tab, freeTitle(tab.title, tab.sheetId)) } }, {
-        updateCells: { start: { sheetId: tab.sheetId, rowIndex: 0, columnIndex: 0 }, rows: [headerRow(tab.header ?? [])], fields: 'userEnteredValue,userEnteredFormat.textFormat.bold' },
-      });
-    }
-    if (missingMeta) requests.push({ addSheet: { properties: metaProps(freeTitle(META.title, META.sheetId)) } });
-    await api(token, `${SHEETS}/${this.id}:batchUpdate`, { method: 'POST', body: { requests } });
-    this.titles = await getSheetTitles(token, this.id);
-    return true;
+    const missing = (id) => this.titles[id] == null;
+    return this.addTabs(token, [
+      ...SYNCED_TABLES.filter((t) => missing(SHEET_IDS[t])).map((t) => ({ properties: tabProps(SHEET_IDS[t], tabTitle(t)) })),
+      // 舊的表（還沒有這個紀錄分頁）、或使用者刪掉了：補回來，第一列寫好標題
+      ...LOG_TABS.filter((t) => missing(t.sheetId)).map((t) => ({ properties: logTabProps(t), header: t.header })),
+      ...(META && missing(META.sheetId) ? [{ properties: metaProps() }] : []),
+    ]);
   }
 
   /**
@@ -266,12 +248,30 @@ export class Spreadsheet {
    */
   async ensureTab(token, tab) {
     if (this.titles[tab.sheetId] != null) return false;
+    return this.addTabs(token, [{ properties: tabProps(tab.sheetId, tab.title), header: tab.header }]);
+  }
+
+  /**
+   * 一次補好幾個分頁：specs [{ properties（見 tabProps）, header? }]，header 有字就寫成第一列（粗體）。
+   * 名稱跟現有的分頁撞了（使用者自己建的）就加上 _sheetId。分頁清單用 batchUpdate 回的結果更新，不用再讀一次。回傳有沒有補
+   */
+  async addTabs(token, specs) {
+    if (!specs.length) return false;
     const taken = new Set(Object.values(this.titles));
-    const title = taken.has(tab.title) ? `${tab.title}_${tab.sheetId}` : tab.title;
-    const requests = [{ addSheet: { properties: tabProps(tab.sheetId, title) } }];
-    if (tab.header) requests.push({ updateCells: { start: { sheetId: tab.sheetId, rowIndex: 0, columnIndex: 0 }, rows: [headerRow(tab.header)], fields: 'userEnteredValue,userEnteredFormat.textFormat.bold' } });
-    await api(token, `${SHEETS}/${this.id}:batchUpdate`, { method: 'POST', body: { requests } });
-    this.titles = await getSheetTitles(token, this.id);
+    const requests = [];
+    const asked = {}; // sheetId → 要的名稱（回應裡沒有時用）
+    for (const { properties: p, header } of specs) {
+      const title = taken.has(p.title) ? `${p.title}_${p.sheetId}` : p.title;
+      taken.add(title);
+      asked[p.sheetId] = title;
+      requests.push({ addSheet: { properties: { ...p, title } } });
+      if (header?.length) {
+        requests.push({ updateCells: { start: { sheetId: p.sheetId, rowIndex: 0, columnIndex: 0 }, rows: [headerRow(header)], fields: 'userEnteredValue,userEnteredFormat.textFormat.bold' } });
+      }
+    }
+    const res = await api(token, `${SHEETS}/${this.id}:batchUpdate`, { method: 'POST', body: { requests } });
+    const added = Object.fromEntries((res?.replies ?? []).filter((r) => r?.addSheet).map((r) => [r.addSheet.properties.sheetId, r.addSheet.properties.title]));
+    this.titles = { ...this.titles, ...asked, ...added };
     return true;
   }
 
@@ -321,26 +321,48 @@ export class Spreadsheet {
    * 讀分頁的第一列（標題）＋最後 n 列（一直往下加的分頁不整份讀，讀的量不會越來越大）。分頁不見了回傳 null。
    * 先問分頁有幾列（格子數，可能比資料多：新的分頁預設 1000 列空的），從最後往前讀一段；那段大多是空的就再往前一段。
    * 數字讀原始值，日期讀成畫面上的文字（不會變成序號）。來源：shopdesk（訂單紀錄）
+   *
+   * keep：true 時記住這次讀到哪一列，下次只讀之後新加的（每次同步都讀同一個只往下加的分頁時用，例如 shopdesk 的訂單紀錄）。
+   *   分頁的列數變少、上次讀到的最後一列變了（有人刪了或改了列）、n 不一樣、或超過 maxAge 毫秒（預設 30 分鐘）就整段重讀；
+   *   中間的列被改了要等整段重讀才看得到。記在這個 Spreadsheet 物件上（換表、重新整理頁面就從頭讀）。
    */
-  async readTail(token, tab, n) {
+  async readTail(token, tab, n, { keep = false, maxAge = 30 * 60 * 1000 } = {}) {
     if (this.titles[tab.sheetId] == null) return null;
     const meta = await api(token, `${SHEETS}/${this.id}?fields=sheets.properties(sheetId,gridProperties.rowCount)`);
-    let end = meta.sheets?.find((x) => x.properties.sheetId === tab.sheetId)?.properties.gridProperties?.rowCount ?? 1;
+    const rowCount = meta.sheets?.find((x) => x.properties.sheetId === tab.sheetId)?.properties.gridProperties?.rowCount ?? 1;
     const opts = 'valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=FORMATTED_STRING';
+    const batchGet = async (ranges) => (await api(token, `${SHEETS}/${this.id}/values:batchGet?${ranges.map((r) => `ranges=${encodeURIComponent(r)}`).join('&')}&${opts}`)).valueRanges ?? [];
+    const copy = (header, rows) => [[...header], ...rows.map((r) => [...r])]; // 給呼叫的人改也不會動到記住的那份
+    const cache = keep ? this.tails[tab.sheetId] : null;
+    if (cache && cache.n === n && cache.last >= 2 && rowCount >= cache.rowCount && Date.now() - cache.at < maxAge) {
+      // 從上次的最後一列讀起：那列還是一樣，才接得上
+      const [h, vr] = await batchGet([this.tabRange(tab, '1:1'), this.tabRange(tab, `${cache.last}:${Math.max(rowCount, cache.last)}`)]);
+      const got = vr?.values ?? [];
+      if (got.length && JSON.stringify(got[0]) === cache.lastRow) {
+        const header = h?.values?.[0] ?? [];
+        const rows = [...cache.rows, ...got.slice(1)].slice(-n);
+        Object.assign(cache, { rowCount, last: cache.last + got.length - 1, rows, lastRow: JSON.stringify(got.at(-1)) });
+        return copy(header, rows);
+      }
+    }
+    let end = rowCount;
     let header = null;
     let rows = [];
+    let last = null; // 最後一列資料在第幾列
     for (let tries = 0; tries < 6 && end >= 2; tries++) {
       const start = Math.max(2, end - n + 1);
-      const ranges = [...(header ? [] : [this.tabRange(tab, '1:1')]), this.tabRange(tab, `${start}:${end}`)];
-      const data = await api(token, `${SHEETS}/${this.id}/values:batchGet?${ranges.map((r) => `ranges=${encodeURIComponent(r)}`).join('&')}&${opts}`);
-      const vr = data.valueRanges ?? [];
+      const vr = await batchGet([...(header ? [] : [this.tabRange(tab, '1:1')]), this.tabRange(tab, `${start}:${end}`)]);
       if (!header) header = vr[0]?.values?.[0] ?? [];
-      rows = [...(vr.at(-1)?.values ?? []), ...rows];
+      const seg = vr.at(-1)?.values ?? [];
+      if (last == null && seg.length) last = start + seg.length - 1; // 從下往上讀：第一段有資料的就是最後面
+      rows = [...seg, ...rows];
       if (start <= 2 || rows.filter(hasText).length >= n / 2) break;
       end = start - 1;
     }
     if (!header) header = (await this.readRange(token, this.tabRange(tab, '1:1'), opts))[0] ?? []; // 分頁只有一列（標題）
-    return [header, ...rows];
+    if (!keep) return [header, ...rows];
+    this.tails[tab.sheetId] = { n, at: Date.now(), rowCount, last: last ?? 1, rows, lastRow: JSON.stringify(rows.at(-1) ?? null) };
+    return copy(header, rows);
   }
 
   /** 換掉分頁的第一列（標題），例如外部寫進來的欄位比分頁多時，加在最右邊 */
@@ -361,7 +383,6 @@ export class Spreadsheet {
       this.widths[table] = rows.reduce((n, row) => Math.max(n, row.length), 0);
       this.rows[table] = rows.length; // the API drops empty trailing rows: this is the last used row
       const cols = SCHEMA[table].columns;
-      const extra = new Map();
       const loose = [];
       out[table] = [];
       for (const row of rows.slice(1)) {
@@ -376,10 +397,10 @@ export class Spreadsheet {
         });
         // 只看我們的欄位：使用者自己加的欄位有字，不算一列資料（但整頁重寫時照原樣留著，見 loose）
         if (!Object.values(obj).some((v) => v !== '')) { if (foreign) loose.push(foreign); continue; }
+        // 使用者自己加的欄位跟著這一列（不用 key 對：沒有 id、重複 id 的列要等 db.js 補好 id 才知道 key）
+        if (foreign) obj[EXTRA_CELLS] = foreign;
         out[table].push(obj);
-        if (foreign) extra.set(rowKey(table, normalizeRow(table, obj)), foreign);
       }
-      this.extras[table] = extra;
       this.loose[table] = loose;
     });
     return out;
@@ -406,17 +427,18 @@ export class Spreadsheet {
       // 缺的欄位加在最右邊：看整張表最寬的那一列，不是只看標題列（使用者可能在沒有標題的欄位寫了東西）
       const headers = missing.length ? [...Array.from({ length: width }, (_, i) => have[i] ?? ''), ...missing] : have;
       const W = Math.max(headers.length, width);
-      const extra = this.extras[table] ?? new Map();
       const line = (r) => {
         const out = new Array(W).fill('');
         headers.forEach((h, j) => { if (h && Object.hasOwn(cols, h)) out[j] = valueToCell(table, h, r[h]); });
-        for (const [j, c] of extra.get(rowKey(table, r)) ?? []) if (!(headers[j] && Object.hasOwn(cols, headers[j]))) out[j] = c;
+        for (const [j, c] of r[EXTRA_CELLS] ?? []) if (!(headers[j] && Object.hasOwn(cols, headers[j]))) out[j] = c;
         return out;
       };
       const keep = (cells) => { const out = new Array(W).fill(''); for (const [j, c] of cells) out[j] = c; return out; };
       const values = [[...headers, ...new Array(W - headers.length).fill('')], ...rows.map(line), ...(this.loose[table] ?? []).map(keep)];
       const used = values.length;
       const old = this.rows[table] ?? 0;
+      // 差很多列（一次刪很多）也照樣在同一個請求裡寫空白，不改成寫完再 batchClear：清的那一步失敗的話，
+      // 留下的舊尾巴（跟上面的列 id 重複、內容是舊的）下次會被讀回來、補成新的 id，變成多出來的列
       while (values.length < old) values.push(new Array(W).fill(''));
       data.push({ range: this.range(table, 'A1'), values });
       this.headers[table] = headers;
@@ -431,16 +453,6 @@ export class Spreadsheet {
     }
     await this.writeRanges(token, data);
     if (tok) { this.rev += 1; this.writeToken = tok; }
-  }
-
-  /**
-   * 先寫 data（[{ range, values }]），成功了才清掉 clears（多出來的舊列，用 tailClear 算）：中途失敗也不會留下空的分頁。
-   * SCHEMA 以外、要整份換掉的分頁（例如 shopdesk 的「待出貨」）用這個
-   */
-  async overwrite(token, data, clears = []) {
-    if (!data.length) return;
-    await this.writeRanges(token, data);
-    if (clears.length) await api(token, `${SHEETS}/${this.id}/values:batchClear`, { method: 'POST', body: { ranges: clears } });
   }
 }
 
@@ -479,10 +491,14 @@ export class NotOurSheetError extends Error {
   constructor() { super(tr('sheets.notOurs', { app: APP_NAME })); }
 }
 
-/** 至少有一個認得的分頁（靠 sheetId 認）才算是這個網站的表；空的新表也可以（會補上分頁） */
-function looksLikeOurs(titles) {
+/**
+ * 有這個網站的標記、或至少有一個認得的分頁（靠 sheetId 認）才算是這個網站的表；空的新表也可以（會補上分頁）。
+ * sheetId 0 不算：每份試算表的第一個分頁都是 0（bpack、headack 的 records 用 0），只靠它的話任何一份都會被當成自己的
+ */
+function looksLikeOurs(titles, file) {
+  if (file?.marked) return true;
   const ids = Object.keys(titles).map(Number);
-  if (ids.some((id) => KNOWN_IDS.has(id))) return true;
+  if (ids.some((id) => id !== 0 && KNOWN_IDS.has(id))) return true;
   return ids.length === 1 && /^(Sheet|工作表)\s*1$/i.test(Object.values(titles)[0]); // 剛建立、什麼都沒有的表（i18n-ignore：Google 預設的分頁名稱）
 }
 
@@ -492,7 +508,7 @@ function looksLikeOurs(titles) {
  */
 export async function openSpreadsheetById(token, id, info = null) {
   const [titles, file] = await Promise.all([getSheetTitles(token, id), info ?? getFileInfo(token, id)]);
-  if (!looksLikeOurs(titles)) throw new NotOurSheetError();
+  if (!looksLikeOurs(titles, file)) throw new NotOurSheetError();
   const sheet = new Spreadsheet(id, titles, file);
   await sheet.ensureTabs(token);
   if (!file.marked) { // 用檔案選擇器選的別份：補上標記，之後清單才找得到（別人的表可能沒權限改，沒關係）

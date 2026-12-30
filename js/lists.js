@@ -5,11 +5,9 @@
 //   extra：選項另外加上資料裡用過的值（例如庫存批用過的地點）；設定頁編輯的還是存的那份（savedList）。sort：照中文排序。
 
 import * as db from './db.js';
-import * as siteConfig from './config.js';
+import { LISTS } from './site.js';
 
-// 換個名字再讀：config.js 沒寫 LISTS 時 esbuild 建置才不會警告（沒有清單就是空的）
-const config = siteConfig;
-export const LISTS = config.LISTS ?? {};
+export { LISTS };
 
 export const collator = new Intl.Collator('zh-Hant', { numeric: true });
 

@@ -168,6 +168,7 @@ async function loadUI() {
   globalThis.document = { getElementById: (id) => els[id] ?? null, addEventListener() {}, body: { appendChild() {} } };
   globalThis.HTMLSelectElement = class { get value() { return ''; } set value(v) {} };
   globalThis.localStorage = { getItem: () => null, setItem() {} };
+  globalThis.requestAnimationFrame = (fn) => setTimeout(fn);
   uiDom = { ui: await import('../js/ui.js'), ...els };
   return uiDom;
 }
@@ -225,6 +226,115 @@ test('confirmOver：回傳按了哪個；上一個還開著又問一次，上一
   const third = ui.confirmOver({ title: 'C' });
   confirm.dispatchEvent(new Event('click')); // 點外面
   assert.equal(await third, false, 'Esc、點外面＝取消');
+});
+
+/** 假的 #toast-container：shown 是顯示中的訊息，每則的 kids 是裡面的字和按鈕（按鈕可以 click()） */
+function fakeToasts(t) {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const container = uiDom['toast-container'];
+  const shown = [];
+  Object.assign(container, { get children() { return shown; }, appendChild: (el) => shown.push(el), querySelectorAll: () => [] });
+  const el = () => {
+    const classes = new Set();
+    const on = {};
+    return { style: {}, kids: [], classList: { add: (c) => classes.add(c), contains: (c) => classes.has(c) }, appendChild(k) { this.kids.push(k); },
+      addEventListener: (type, fn) => { on[type] = fn; }, click: () => on.click?.(), remove() { const i = shown.indexOf(this); if (i >= 0) shown.splice(i, 1); } };
+  };
+  const prev = document.createElement;
+  document.createElement = el;
+  t.after(() => { document.createElement = prev; });
+  return { shown, text: (x) => x.kids[0].textContent, button: (x) => x.kids.find((k) => k.type === 'button') };
+}
+
+test('toast：沒有按鈕的訊息也照 timeout 停留（存不進去的錯誤要停久一點）；沒給 timeout 是 3 秒', async (t) => {
+  const { ui } = await loadUI();
+  const { shown } = fakeToasts(t);
+  ui.toast('存不進去', 'error', { timeout: 8000 });
+  assert.equal(shown[0].className, 'toast toast-error');
+  t.mock.timers.tick(3000);
+  assert.equal(shown.length, 1, '3 秒後還在');
+  t.mock.timers.tick(5000);
+  assert.equal(shown.length, 0, '8 秒後收掉');
+  ui.toast('好了');
+  t.mock.timers.tick(3000);
+  assert.equal(shown.length, 0);
+});
+
+test('toastUndo：沒有 undo（recordChanges 什麼都沒改）只顯示訊息；有的話帶「復原」，按了跑 undo、重畫、可以再說「已復原」', async (t) => {
+  const { ui } = await loadUI();
+  const { tr } = await import('../js/strings.js');
+  const { shown, text, button } = fakeToasts(t);
+  ui.toastUndo('已刪除', null);
+  assert.equal(shown.length, 1);
+  assert.equal(button(shown[0]), undefined, '沒得復原：沒有按鈕');
+  assert.equal(shown[0].className, 'toast toast-info');
+
+  const calls = [];
+  ui.toastUndo('已刪除「A」', async () => { calls.push('undo'); }, { render: () => calls.push('render'), done: true });
+  const x = shown.at(-1);
+  assert.equal(text(x), '已刪除「A」');
+  assert.equal(button(x).textContent, tr('ui.undo'));
+  button(x).click();
+  await new Promise((r) => setImmediate(r)); // setTimeout 換成假的了：用 setImmediate 等 undo 跑完
+  assert.deepEqual(calls, ['undo', 'render'], '先復原再重畫');
+  assert.ok(!shown.includes(x), '按了就收起來');
+  assert.equal(text(shown.at(-1)), tr('ui.undone'));
+
+  ui.toastUndo('已改', () => calls.push('undo2'));
+  const before = shown.length;
+  button(shown.at(-1)).click();
+  await new Promise((r) => setImmediate(r));
+  assert.equal(shown.length, before - 1, '沒給 done：不再多一則');
+  t.mock.timers.tick(10000);
+});
+
+test('initDataToasts：存不進去、同步修好試算表上的問題，用共用的字提示（網站不用各寫一份）', async (t) => {
+  const { ui } = await loadUI();
+  const { tr } = await import('../js/strings.js');
+  const { shown, text } = fakeToasts(t);
+  let saveError;
+  let status;
+  let issues = [];
+  const db = { onSaveError: (fn) => { saveError = fn; } };
+  const sync = { onStatus: (fn) => { status = fn; fn(); }, takeIssues: () => { const out = issues; issues = []; return out; } };
+  ui.initDataToasts({ db, sync });
+  assert.equal(shown.length, 0, '一開始沒事不提示');
+  saveError(new Error('QuotaExceededError'));
+  assert.equal(text(shown[0]), tr('ui.storageFull'));
+  assert.equal(shown[0].className, 'toast toast-error');
+  saveError(null);
+  assert.equal(shown.length, 1, '又存得進去（null）不再多一則');
+
+  issues = ['a', 'b', 'c', 'd'];
+  status();
+  const sep = tr('sync.fixedSep');
+  assert.equal(text(shown.at(-1)), tr('sync.fixed', { n: 4, list: `a${sep}b${sep}c…` }), '列前三個');
+  status();
+  assert.equal(shown.length, 2, '拿過就清掉，不重複提示');
+  t.mock.timers.tick(30000);
+});
+
+test('initListTables：表頭每張表只讀一次，換列時只貼新加的列（不重貼整張表）', async () => {
+  await loadUI();
+  let observer;
+  globalThis.MutationObserver = class { constructor(fn) { observer = fn; } observe() {} };
+  let headReads = 0;
+  const th = (text, m) => ({ dataset: m ? { m } : {}, get textContent() { headReads++; return text; } });
+  const ths = [th('名稱', 'top'), th('數量ⓘ', 'end')];
+  const row = (parent) => ({ nodeType: 1, nodeName: 'TR', parentNode: { nodeName: parent }, cells: [{ colSpan: 1, dataset: {} }, { colSpan: 1, dataset: {} }], closest: () => table });
+  let rowScans = 0;
+  const first = row('TBODY');
+  const table = { tHead: { rows: [{ cells: ths }] }, matches: (sel) => sel === '.m-list', querySelectorAll: () => { rowScans++; return [first]; } };
+  const root = { querySelectorAll: () => [table] };
+  const { initListTables } = await import('../js/ui.js');
+  initListTables(root);
+  assert.deepEqual(first.cells.map((c) => c.dataset), [{ label: '名稱', m: 'top' }, { label: '數量', m: 'end' }]);
+  const added = [row('TBODY'), row('TBODY')];
+  observer([{ addedNodes: [...added, { nodeType: 3 }] }]); // tbody.innerHTML = …（中間夾著空白文字）
+  assert.equal(added[1].cells[1].dataset.label, '數量');
+  assert.equal(rowScans, 1, '沒有重貼整張表');
+  assert.equal(headReads, 2, '表頭只讀一次');
+  delete globalThis.MutationObserver;
 });
 
 test('armTwice：第一次按變成「再按一次刪除」（紅色實心），幾秒沒按自己還原', async (t) => {

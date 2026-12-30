@@ -5,14 +5,9 @@
 
 // ★ 這個檔案是 reze-helper 共用的，網站不要改。
 
-import * as siteConfig from '../config.js';
+import { CLIENT_ID, SCOPES, STORAGE_PREFIX as PREFIX, safeStorage as ls } from '../site.js';
 import { tr } from '../strings.js';
-// 換個名字再讀：config.js 沒寫的選用設定，esbuild 建置時才不會警告（import-is-undefined）；行為跟直接讀一樣
-const config = siteConfig;
 
-const CLIENT_ID = config.CLIENT_ID ?? '';
-const SCOPES = config.SCOPES ?? 'https://www.googleapis.com/auth/drive.file openid email';
-const PREFIX = config.STORAGE_PREFIX ?? config.APP_ID; // 跟 db.js 的 PREFIX 一樣
 const TOKEN_KEY = `${PREFIX}.token`;
 const EMAIL_KEY = `${PREFIX}.email`;
 const EXPIRY_MARGIN_MS = 2 * 60 * 1000;
@@ -24,19 +19,16 @@ let pending = null; // { resolve, reject }
 
 // 權杖存 localStorage（最多 1 小時），重新整理或從主畫面開啟時不必再按登入。
 function loadStored() {
-  try {
-    const saved = JSON.parse(localStorage.getItem(TOKEN_KEY) || 'null');
-    if (saved && saved.expiresAt > Date.now() + EXPIRY_MARGIN_MS) {
-      token = saved.token;
-      expiresAt = saved.expiresAt;
-    }
-  } catch { /* 無痕模式等情況可能無法使用 storage */ }
+  let saved = null;
+  try { saved = JSON.parse(ls.get(TOKEN_KEY) || 'null'); } catch { /* 壞掉的當作沒有 */ }
+  if (saved && saved.expiresAt > Date.now() + EXPIRY_MARGIN_MS) {
+    token = saved.token;
+    expiresAt = saved.expiresAt;
+  }
 }
 
 function store() {
-  try {
-    localStorage.setItem(TOKEN_KEY, JSON.stringify({ token, expiresAt }));
-  } catch { /* ignore */ }
+  ls.set(TOKEN_KEY, JSON.stringify({ token, expiresAt }));
 }
 
 // Google 的登入程式：index.html 有 <script id="gis"> 就等它載完；沒有就到要登入時才載入（沒用同步的人不會連 Google）。來源：manman
@@ -65,15 +57,19 @@ export async function initAuth() {
   createClient();
 }
 
-/** GIS 第一次沒載入成功（網路斷、被擋）：重新插一次 script，下次按登入時就能用。來源：color-picker */
+/**
+ * GIS 第一次沒載入成功（網路斷、被擋）：換一個新的 script（同樣是 #gis），下次按登入時就能用。
+ * 重新載入中就等它；失敗了下次按才再換（不會每按一次多一個）。來源：color-picker
+ */
 function reloadGis() {
   const old = document.getElementById('gis');
   if (old?.dataset.retrying) return;
-  const s = Object.assign(document.createElement('script'), { src: GIS_URL, async: true });
+  const s = Object.assign(document.createElement('script'), { id: 'gis', src: GIS_URL, async: true });
   s.dataset.retrying = '1';
   s.onload = ensureClient;
   s.onerror = () => { delete s.dataset.retrying; };
-  if (old) old.after(s); else document.head.append(s);
+  old?.remove();
+  document.head.append(s);
 }
 
 /** 還沒建、而且 GIS 已經載入了就建起來（啟動時逾時、之後才載入完成也接得上）。回傳能不能登入 */
@@ -122,13 +118,9 @@ export function getToken() {
   return hasValidToken() ? token : null;
 }
 
-export function getEmail() {
-  try { return localStorage.getItem(EMAIL_KEY); } catch { return null; }
-}
+export const getEmail = () => ls.get(EMAIL_KEY);
 
-export function setEmail(email) {
-  try { localStorage.setItem(EMAIL_KEY, email); } catch { /* ignore */ }
-}
+export const setEmail = (email) => { ls.set(EMAIL_KEY, email); };
 
 // 必須在點擊事件中同步呼叫。首次讓使用者選帳號；之後帶 login_hint，彈窗通常一閃即關。
 export function requestToken({ firstTime = false } = {}) {
@@ -150,11 +142,11 @@ export function requestToken({ firstTime = false } = {}) {
 export function invalidateToken() {
   token = null;
   expiresAt = 0;
-  try { localStorage.removeItem(TOKEN_KEY); } catch { /* ignore */ }
+  ls.remove(TOKEN_KEY);
 }
 
 // 只清除本機狀態，不呼叫 revoke（撤銷會影響 drive.file 對既有試算表的存取）。
 export function signOut() {
   invalidateToken();
-  try { localStorage.removeItem(EMAIL_KEY); } catch { /* ignore */ }
+  ls.remove(EMAIL_KEY);
 }

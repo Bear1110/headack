@@ -1,4 +1,4 @@
-// 測試用：用另一份 config.js 載入共用的資料層（db.js、logs.js、cloud/*），每次都是全新的模組（狀態不互相影響）。
+// 測試用：用另一份 config.js 載入共用的資料層（site.js、db.js、logs.js、cloud/*），每次都是全新的模組（狀態不互相影響）。
 // 用來證明各網站（color-picker、finance-watcher、bpack…）舊的資料格式在共用檔上照樣能用。只用假資料。
 
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const JS = fileURLToPath(new URL('../../js/', import.meta.url));
-const FILES = ['strings.js', 'db.js', 'logs.js', 'cloud/auth.js', 'cloud/sheets.js', 'cloud/sync.js', 'cloud/picker.js', 'cloud/sheet-choice.js'];
+const FILES = ['strings.js', 'site.js', 'db.js', 'logs.js', 'cloud/auth.js', 'cloud/sheets.js', 'cloud/sync.js', 'cloud/picker.js', 'cloud/sheet-choice.js'];
 
 /** configSource：config.js 的內容。回傳 { db, load(檔名), cleanup() } */
 export async function fakeSite(configSource) {
