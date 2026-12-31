@@ -1,5 +1,5 @@
 {
-  "reze": "3ada5ff",
+  "reze": "36f56b4",
   "local": [],
   "files": {
     "css/style.css": "b7b3b011bb1225cfd2c4e6590bdee942cbdbd3b6ef9bb1c6def6cbacb6d63465",
@@ -27,12 +27,13 @@
     "test/helpers/fake-google.mjs": "fb38fc29a2c7d700b5b8f65fec82088a08d8a246dc1497a72774d09b7bd738f5",
     "test/helpers/fake-site.mjs": "c69d30de32b1cf12fd9ac54c5dbc9b5b440dcc1a1e582fcee260f92dfe5b85e0",
     "test/hover.test.mjs": "6b9c43fcf092b5c59f808e09f6a36b511784b5858e2314a17100663ff9f0a0bb",
+    "test/imports.test.mjs": "f7cde93145554679c37268df29425f0fadfbc0ecb12b2abab7451abaadd102f9",
     "test/merge.test.mjs": "b821d9ae11fb539eca97ae9ccdafc0c4b77aa18bc2074df1bf2412ae5f2d5c45",
     "test/reze.test.mjs": "63066ad3a0714337da2e3dd57a946038c8a0dd2360a28f74e758b76433e254d3",
     "test/sheet-choice.test.mjs": "c00f0f9884c561290f45fda7d64dd0959a8ed49b78d20a4a974336a6c7cebd55",
     "test/strings.test.mjs": "c8dced9391437a3bcae5f513ff7c14a1dcddaae7837f0c7cdb89789c5ed76f7c",
     "test/sync.test.mjs": "afee39462c6cc2d99ae942d3c401be539f82c9c6ab9641577dfbe9ddf448e9d4",
-    "test/ui.test.mjs": "805c0c45fadd555c548459028fae60b10fb8cf806f0ebaadb703a9445b20b8c1",
+    "test/ui.test.mjs": "be04bf9905587f24e889812e765ebe624f726a30ed2fe57d28c5da66c3611f6f",
     "tools/build.mjs": "dffd15a4ef8416e1a91655519c9686932d8e3f1629e9b68f7d6f60078df2cbf3",
     "tools/icon.mjs": "46ab7f8b3bb81c7ab9998688f86be4a5f185e452b67aee618d0765134236df8c",
     "tools/shot.mjs": "13ac6530f35eeec3bdc6e718058f0bbd46110efec1bae5b25b558c3c9b0a19bb"

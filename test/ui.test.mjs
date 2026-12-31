@@ -84,7 +84,7 @@ test('UI：說明行用 form-hint（＋card-hint／chart-note），不用 inline
 test('UI：CSP 不允許 inline script，不能用 onclick= 這類屬性', () => {
   for (const [file, src] of sources) {
     const m = src.match(/<[^>]+\son(click|change|input|submit|load)=/);
-    assert.ok(!m, `${file}:${m && lineOf(src, m.index)} 用了 on${m?.[1]}=：改用 data-action（app.js 的 ACTIONS）`);
+    assert.ok(!m, `${file}:${m && lineOf(src, m.index)} 用了 on${m?.[1]}=：改用 data-action`);
   }
 });
 
